@@ -291,6 +291,14 @@ class GracefulWebSocketCloseConfiguration {
                 if (!closing.get()) {
                     super.sendMessage(message);
                 }
+            } catch (IllegalStateException e) {
+                if (isOpen()) {
+                    throw e;
+                }
+                // The client closed the session while this send was on its way. Spring GraphQL's
+                // pong reply only catches IOException, so this escaped as an uncaught exception
+                // on the session's thread; afterConnectionClosed disposes the subscriptions.
+                LOG.debug("Dropped a send on WebSocket session {} closed by the client", getId());
             } finally {
                 lock.unlock();
             }
