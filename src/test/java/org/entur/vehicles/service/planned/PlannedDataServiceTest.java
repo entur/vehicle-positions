@@ -31,7 +31,7 @@ public class PlannedDataServiceTest {
         PlannedDataService service = PlannedDataService.disabled();
 
         service.initialLoad();
-        service.scheduledReload();
+        service.reload();
 
         assertThat(service.current()).isSameAs(PlannedDataset.EMPTY);
         assertThat(service.findLine("GOA:Line:59")).isNull();
@@ -82,7 +82,7 @@ public class PlannedDataServiceTest {
         PlannedDataset loaded = service.current();
 
         Files.writeString(zip, "no longer a zip");
-        service.scheduledReload(); // must not throw
+        service.reload(); // must not throw
 
         assertThat(service.current()).isSameAs(loaded);
     }
@@ -95,7 +95,7 @@ public class PlannedDataServiceTest {
         service.initialLoad();
         PlannedDataset first = service.current();
 
-        service.scheduledReload();
+        service.reload();
 
         assertThat(service.current()).isNotSameAs(first);
         assertThat(service.current().serviceJourneyCount()).isEqualTo(650);
@@ -154,7 +154,7 @@ public class PlannedDataServiceTest {
         PlannedDataService service = new PlannedDataService(true, goaUrl(), new PlannedDataLoader(), metrics, 0, new ExportDownloader(), SnapshotCache.disabled());
 
         service.initialLoad();
-        service.scheduledReload();
+        service.reload();
 
         assertThat(registry.find("app.vehicles.planned.data.load.duration.millis").gauges()).hasSize(1);
         assertThat(registry.find("app.vehicles.planned.data.load.duration.millis").gauges().iterator().next().value())

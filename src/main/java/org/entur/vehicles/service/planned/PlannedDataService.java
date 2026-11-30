@@ -13,7 +13,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -89,8 +88,12 @@ public class PlannedDataService {
         }
     }
 
-    @Scheduled(cron = "${vehicle.planned.data.reload.cron:0 0 10 * * *}", zone = "Europe/Oslo")
-    void scheduledReload() {
+    boolean enabled() {
+        return enabled;
+    }
+
+    /** The daily reload; {@link PlannedDataReloadTrigger} schedules it. */
+    void reload() {
         if (!enabled) {
             return;
         }

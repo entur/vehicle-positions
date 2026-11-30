@@ -143,7 +143,7 @@ public class PlannedDataServiceSnapshotTest {
         service.initialLoad();
         PlannedDataset loaded = service.current();
 
-        service.scheduledReload();
+        service.reload();
 
         assertThat(server.getCount()).withFailMessage("an unchanged export is never downloaded again").isEqualTo(1);
         assertThat(service.current()).isSameAs(loaded);
@@ -160,7 +160,7 @@ public class PlannedDataServiceSnapshotTest {
         PlannedDataset loaded = second.current();
         int heads = server.headCount();
 
-        second.scheduledReload();
+        second.reload();
 
         assertThat(server.headCount()).withFailMessage("one HEAD to compare, no snapshot lookup").isEqualTo(heads + 1);
         assertThat(second.current()).isSameAs(loaded);
@@ -173,12 +173,12 @@ public class PlannedDataServiceSnapshotTest {
         PlannedDataset loaded = service.current();
         server.setEtag("\"etag-2\"");
 
-        service.scheduledReload();
+        service.reload();
 
         assertThat(server.getCount()).isEqualTo(2);
         assertThat(service.current()).isNotSameAs(loaded);
 
-        service.scheduledReload();
+        service.reload();
 
         assertThat(server.getCount()).withFailMessage("the new ETag is remembered").isEqualTo(2);
     }
@@ -190,7 +190,7 @@ public class PlannedDataServiceSnapshotTest {
         service.initialLoad();
         PlannedDataset loaded = service.current();
 
-        service.scheduledReload();
+        service.reload();
 
         assertThat(server.getCount()).isEqualTo(2);
         assertThat(service.current()).isNotSameAs(loaded);
