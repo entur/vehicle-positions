@@ -40,7 +40,8 @@ public class AutoPurgingTimetableMap extends AutoPurgingMap<StorageKey, Estimate
             );
         }
 
-        if (duration > 20) {
+        // Runs once a minute; a full scan of the store takes 20-35 ms in prd, which is fine
+        if (duration > 100) {
             LOG.warn("Removing expired timetables took {} ms", duration);
         }
 

@@ -179,6 +179,34 @@ class GracefulWebSocketCloseConfigurationTest {
     }
 
     @Test
+    void aSendOnASessionTheClientAlreadyClosedIsDropped() throws Exception {
+        // Spring GraphQL answers a client ping on the session's scheduler and only catches
+        // IOException, so Tomcat's IllegalStateException escaped as an uncaught thread exception
+        WebSocketSession raw = mock(WebSocketSession.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("Message will not be sent because the WebSocket session has been closed"))
+                .when(raw).sendMessage(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.when(raw.isOpen()).thenReturn(false);
+        GracefulWebSocketCloseConfiguration.SerializedCloseSession session =
+                new GracefulWebSocketCloseConfiguration.SerializedCloseSession(raw, Duration.ofSeconds(5));
+
+        assertThatCode(() -> session.sendMessage(new org.springframework.web.socket.TextMessage("pong")))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anIllegalStateOnAnOpenSessionStillPropagates() throws Exception {
+        WebSocketSession raw = mock(WebSocketSession.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("partial message in progress"))
+                .when(raw).sendMessage(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.when(raw.isOpen()).thenReturn(true);
+        GracefulWebSocketCloseConfiguration.SerializedCloseSession session =
+                new GracefulWebSocketCloseConfiguration.SerializedCloseSession(raw, Duration.ofSeconds(5));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> session.sendMessage(new org.springframework.web.socket.TextMessage("update")))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void springGraphQlAndTheRegistrySeeTheSameSerializedSession() throws Exception {
         WebSocketHandler graphQl = mock(WebSocketHandler.class);
         GracefulWebSocketCloseConfiguration.SessionTracking tracking = tracking(graphQl);
