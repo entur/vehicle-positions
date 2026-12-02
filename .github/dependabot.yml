@@ -145,6 +145,10 @@ updates:
       time: "06:00"
       timezone: "Europe/Oslo"
     open-pull-requests-limit: 100
+    # entur/terraform-google-cloud-storage needs kubernetes ~> 2.0.
+    ignore:
+      - dependency-name: "hashicorp/kubernetes"
+        update-types: ["version-update:semver-major"]
     cooldown:
       default-days: 4
     commit-message:
