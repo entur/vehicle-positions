@@ -111,6 +111,16 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- Same as Application.main: Avro 1.12.2 and later only reads trusted packages. -->
+					<systemPropertyVariables>
+						<org.apache.avro.SERIALIZABLE_PACKAGES>org.entur.avro.realtime.siri.model</org.apache.avro.SERIALIZABLE_PACKAGES>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 
