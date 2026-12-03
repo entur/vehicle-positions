@@ -19,12 +19,15 @@ public class SituationUpdateRxPublisher {
 
     private final Sinks.Many<SituationUpdate> sink = Sinks.many().multicast().directBestEffort();
     private final PrometheusMetricsService metricsService;
-    private final ActiveSubscriptions activeSubscriptions = new ActiveSubscriptions();
+    private final ActiveSubscriptions activeSubscriptions;
     private SituationRepository repository;
 
     public SituationUpdateRxPublisher(PrometheusMetricsService metricsService) {
         this.metricsService = metricsService;
+        this.activeSubscriptions = new ActiveSubscriptions(
+                duration -> metricsService.recordSubscriptionDuration(PrometheusMetricsService.TYPE_SITUATION, duration));
         metricsService.registerActiveSubscriptions(PrometheusMetricsService.TYPE_SITUATION, this::currentSubscribers);
+        metricsService.registerSubscriptionDuration(PrometheusMetricsService.TYPE_SITUATION);
     }
 
     public void setRepository(SituationRepository repository) {
