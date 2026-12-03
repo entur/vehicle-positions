@@ -20,7 +20,7 @@ public class EstimatedTimetableUpdateRxPublisher {
 
     private final ShardedSink<EstimatedTimetableUpdate> sink;
     private final PrometheusMetricsService metricsService;
-    private final ActiveSubscriptions activeSubscriptions = new ActiveSubscriptions();
+    private final ActiveSubscriptions activeSubscriptions;
     private TimetableRepository repository;
 
     public EstimatedTimetableUpdateRxPublisher(PrometheusMetricsService metricsService) {
@@ -32,7 +32,10 @@ public class EstimatedTimetableUpdateRxPublisher {
             @Value("${entur.vehicle-positions.publisher.shards:" + ShardedSink.DEFAULT_SHARDS + "}") int shards) {
         this.metricsService = metricsService;
         this.sink = new ShardedSink<>(shards);
+        this.activeSubscriptions = new ActiveSubscriptions(
+                duration -> metricsService.recordSubscriptionDuration(PrometheusMetricsService.TYPE_TIMETABLE, duration));
         metricsService.registerActiveSubscriptions(PrometheusMetricsService.TYPE_TIMETABLE, this::currentSubscribers);
+        metricsService.registerSubscriptionDuration(PrometheusMetricsService.TYPE_TIMETABLE);
     }
 
     public void setRepository(TimetableRepository repository) {

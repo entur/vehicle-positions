@@ -92,6 +92,14 @@ public class PrometheusMetricsService {
     private static final String INGEST_THREADS_NAME = METRICS_PREFIX + "ingest.threads";
     private static final String ACTIVE_SUBSCRIPTIONS_NAME = METRICS_PREFIX + "subscriptions.active";
 
+    private static final String SUBSCRIPTION_DURATION_NAME = METRICS_PREFIX + "subscription.duration";
+
+    // From clients that drop out at once to map screens left open all day
+    private static final Duration[] SUBSCRIPTION_DURATION_BUCKETS = {
+            Duration.ofSeconds(1), Duration.ofSeconds(10), Duration.ofSeconds(30), Duration.ofMinutes(1),
+            Duration.ofMinutes(5), Duration.ofMinutes(15), Duration.ofMinutes(30), Duration.ofHours(1),
+            Duration.ofHours(3), Duration.ofHours(6), Duration.ofHours(12), Duration.ofHours(24)};
+
     // Operator reporting plus Anshar processing: seconds to minutes
     private static final Duration[] SOURCE_LATENCY_BUCKETS = {
             Duration.ofMillis(250), Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(2),
@@ -332,6 +340,31 @@ public class PrometheusMetricsService {
                 .description("Live GraphQL subscriptions on this pod")
                 .tag(TYPE_TAG_NAME, type)
                 .strongReference(true)
+                .register(prometheusMeterRegistry);
+    }
+
+    /**
+     * Registers the duration timer of {@code type} before any subscription has ended, so that
+     * {@code rate()} and {@code increase()} also see the first one.
+     */
+    public void registerSubscriptionDuration(String type) {
+        subscriptionDurationTimer(type);
+    }
+
+    /**
+     * How long a GraphQL subscription lasted, recorded when it ends for any reason: the client
+     * unsubscribed or disconnected, or this pod shut down. Subscriptions still open are not
+     * included; see {@link #registerActiveSubscriptions}.
+     */
+    public void recordSubscriptionDuration(String type, Duration duration) {
+        subscriptionDurationTimer(type).record(duration);
+    }
+
+    private Timer subscriptionDurationTimer(String type) {
+        return Timer.builder(SUBSCRIPTION_DURATION_NAME)
+                .description("How long GraphQL subscriptions lasted, recorded when they end")
+                .tag(TYPE_TAG_NAME, type)
+                .serviceLevelObjectives(SUBSCRIPTION_DURATION_BUCKETS)
                 .register(prometheusMeterRegistry);
     }
 

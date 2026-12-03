@@ -20,7 +20,7 @@ public class VehicleUpdateRxPublisher {
 
     private final ShardedSink<VehicleUpdate> sink;
     private final PrometheusMetricsService metricsService;
-    private final ActiveSubscriptions activeSubscriptions = new ActiveSubscriptions();
+    private final ActiveSubscriptions activeSubscriptions;
     private VehicleRepository repository;
 
     public VehicleUpdateRxPublisher(PrometheusMetricsService metricsService) {
@@ -32,7 +32,10 @@ public class VehicleUpdateRxPublisher {
             @Value("${entur.vehicle-positions.publisher.shards:" + ShardedSink.DEFAULT_SHARDS + "}") int shards) {
         this.metricsService = metricsService;
         this.sink = new ShardedSink<>(shards);
+        this.activeSubscriptions = new ActiveSubscriptions(
+                duration -> metricsService.recordSubscriptionDuration(PrometheusMetricsService.TYPE_VEHICLE, duration));
         metricsService.registerActiveSubscriptions(PrometheusMetricsService.TYPE_VEHICLE, this::currentSubscribers);
+        metricsService.registerSubscriptionDuration(PrometheusMetricsService.TYPE_VEHICLE);
     }
 
     public void setRepository(VehicleRepository repository) {
