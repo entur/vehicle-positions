@@ -204,7 +204,7 @@ public final class PlannedDataset {
 
     /** All lines, or those whose codespace matches the given filter. */
     public List<Line> lines(String codespaceId) {
-        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
+        ValueFilter codespace = ValueFilter.forRef("codespaceId", codespaceId);
         List<Line> result = new ArrayList<>();
         for (Line line : lines.values()) {
             if (codespace == null || codespace.matches(codespaceOf(line.getLineRef()))) {
@@ -217,7 +217,7 @@ public final class PlannedDataset {
 
     /** All operators, or those whose codespace matches the given filter. */
     public List<Operator> operators(String codespaceId) {
-        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
+        ValueFilter codespace = ValueFilter.forRef("codespaceId", codespaceId);
         List<Operator> result = new ArrayList<>();
         for (Operator operator : operators.values()) {
             if (codespace == null || codespace.matches(codespaceOf(operator.getOperatorRef()))) {
@@ -239,8 +239,8 @@ public final class PlannedDataset {
      * Journeys whose line the export does not declare are not part of the catalogue.
      */
     public List<String> serviceJourneyIds(String lineRef, String codespaceId) {
-        ValueFilter line = ValueFilter.compile("lineRef", lineRef);
-        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
+        ValueFilter line = ValueFilter.forRef("lineRef", lineRef);
+        ValueFilter codespace = ValueFilter.forRef("codespaceId", codespaceId);
         List<String> result = new ArrayList<>();
         for (Map.Entry<String, String[]> e : lineServiceJourneys.entrySet()) {
             String lineId = e.getKey();
@@ -279,8 +279,8 @@ public final class PlannedDataset {
      * a matching line - a journey without a known line matches neither.
      */
     public List<ServiceJourney> serviceJourneys(Collection<String> ids, String lineRef, String codespaceId) {
-        ValueFilter line = ValueFilter.compile("lineRef", lineRef);
-        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
+        ValueFilter line = ValueFilter.forRef("lineRef", lineRef);
+        ValueFilter codespace = ValueFilter.forRef("codespaceId", codespaceId);
         List<ServiceJourney> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (String id : ids) {

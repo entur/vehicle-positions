@@ -19,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class ValueFilterTest {
 
   private static ValueFilter compile(String filter) {
-    return ValueFilter.compile("lineRef", filter);
+    return ValueFilter.forRef("lineRef", filter);
   }
 
   @ParameterizedTest
   @CsvSource(quoteCharacter = '"', value = {
           // exact
           "TST:Line:1, TST:Line:1, true", "TST:Line:1, TST:Line:12, false", "TST:Line:1, XTST:Line:1, false",
-          "A. B, A. B, true", "A. B, AX B, false", "tst, TST, false",
+          "tst, TST, false",
           // lists
           "TST:Line:1|TST:Line:2, TST:Line:2, true", "TST:Line:1|TST:Line:2, TST:Line:3, false",
           // wildcards
@@ -47,12 +47,33 @@ class ValueFilterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"RUT:Line:(1|2)", "RUT:Line:[0-9]", "RUT:Line:1+", "RUT:Line:1?", "^RUT:Line:1", "RUT:Line:1$",
+  @ValueSource(strings = {"RUT:Line:(1|2)", "RUT:Line:[0-9]", "RUT:Line:1+", "RUT:Line:1?", "^RUT:Line:1", "RUT:Line:1.", "RUT:Line:..*", "RUT.Line.1", "RUT:Line:1$",
           "RUT:Line:\\d", "RUT:Line:1{2}", "(?i)sentrum", ".*?"})
   void otherRegularExpressionSyntaxIsRejectedWithAnExplanation(String filter) {
     assertThatThrownBy(() -> compile(filter))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("lineRef").hasMessageContaining("*").hasMessageContaining("|");
+  }
+
+  /** Of the 4,756 line names in December 2026, 45 have parentheses or brackets and 119 a full stop */
+  @ParameterizedTest
+  @CsvSource(quoteCharacter = '"', value = {
+          "Launes (Hidra) - Kvellandstran, Launes (Hidra) - Kvellandstran, true",
+          "Launes (Hidra) - Kvellandstran, Launes Hidra - Kvellandstran, false",
+          "*(Hidra)*, Launes (Hidra) - Kvellandstran, true", "A [B] C|D (E), D (E), true",
+          // cut off in the export
+          "Svea - Buret - Høknes U (Østby, Svea - Buret - Høknes U (Østby, true", "Flisa-Kongsvinger Vestsiden), Flisa-Kongsvinger Vestsiden), true",
+          "via fv. 800, via fv. 800, true", "via fv. 800, via fvX 800, false", "*fv. 8*, via fv. 800, true"})
+  void namesTakeParenthesesBracketsAndFullStopsLiterally(String filter, String value, boolean expected) {
+    assertThat(ValueFilter.forName("lineName", filter).matches(value)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"(Oslo|Bergen)", "Oslo (S|Bussterminal).*", "[A|B]", "(?i)oslo", "Oslo.+", "Oslo \\(S\\)", "a{2}", "^Oslo$"})
+  void namesStillRejectWhatLooksLikeARegularExpression(String filter) {
+    assertThatThrownBy(() -> ValueFilter.forName("lineName", filter))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("lineName").hasMessageContaining("*").hasMessageContaining("|");
   }
 
   @Test
@@ -74,9 +95,10 @@ class ValueFilterTest {
             .hasMessageContaining("lineRef");
   }
 
-  @Test
-  void theWorstFilterIsStillFast() {
-    ValueFilter filter = compile("*a".repeat(10_000) + "b");
+  @ParameterizedTest
+  @ValueSource(strings = {"*a", "*", "a*", "*.*"})
+  void theWorstFilterIsStillFast(String repeated) {
+    ValueFilter filter = ValueFilter.forName("lineName", repeated.repeat(1_000_000) + "b");
     String value = "a".repeat(200);
     assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
       for (int i = 0; i < 10_000; i++) {

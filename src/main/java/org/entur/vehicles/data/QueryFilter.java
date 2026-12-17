@@ -82,7 +82,7 @@ public class QueryFilter extends AbstractUpdate {
       this.operator = OperatorService.getOperator(operatorRef);
     }
     if (codespaceId != null) {
-      this.codespace = Codespace.getCodespace(codespaceId);
+      this.codespace = Codespace.uncached(codespaceId);
     }
     this.mode = mode;
     this.vehicleIds = vehicleIds;
@@ -90,8 +90,8 @@ public class QueryFilter extends AbstractUpdate {
       this.line = new Line(lineRef, lineName);
     }
     // Parsed once: matching runs per vehicle on every query and per update on every subscription
-    this.lineRefFilter = ValueFilter.compile("lineRef", lineRef);
-    this.lineNameFilter = ValueFilter.compile("lineName", lineName);
+    this.lineRefFilter = ValueFilter.forRef("lineRef", lineRef);
+    this.lineNameFilter = ValueFilter.forName("lineName", lineName);
     this.monitored = monitored;
     this.cancellation = cancellation;
     this.boundingBox = boundingBox;

@@ -25,7 +25,7 @@ type Query {
         vehicleId: String
         vehicleIds: [String]
         # `lineRef` and `lineName` take an exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`).
-        # Case-sensitive. Regular expressions are not supported.
+        # Case-sensitive. Regular expressions are not supported; a `?` or `+` in a name is matched with `*`.
         lineRef: String
         lineName: String
         monitored: Boolean
@@ -103,7 +103,7 @@ type Subscription {
                    vehicleId: String
                    vehicleIds: [String]
                    # `lineRef` and `lineName` take an exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`).
-                   # Case-sensitive. Regular expressions are not supported.
+                   # Case-sensitive. Regular expressions are not supported; a `?` or `+` in a name is matched with `*`.
                    lineRef: String
                    lineName: String
                    monitored: Boolean
