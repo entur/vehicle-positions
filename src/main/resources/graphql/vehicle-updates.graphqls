@@ -24,6 +24,8 @@ type Query {
         mode: VehicleModeEnumeration
         vehicleId: String
         vehicleIds: [String]
+        # `lineRef` and `lineName` are regular expressions matched against the whole value, or lists such as `RUT:Line:1|RUT:Line:2`.
+        # Lookaround, backreferences and possessive quantifiers are not supported.
         lineRef: String
         lineName: String
         monitored: Boolean
@@ -99,6 +101,8 @@ type Subscription {
                    mode: VehicleModeEnumeration
                    vehicleId: String
                    vehicleIds: [String]
+                   # `lineRef` and `lineName` are regular expressions matched against the whole value, or lists such as `RUT:Line:1|RUT:Line:2`.
+                   # Lookaround, backreferences and possessive quantifiers are not supported.
                    lineRef: String
                    lineName: String
                    monitored: Boolean
@@ -272,6 +276,8 @@ type Location {
 }
 
 type Line {
+    # `lineRef` and `lineName` are regular expressions matched against the whole value, or lists such as `RUT:Line:1|RUT:Line:2`.
+    # Lookaround, backreferences and possessive quantifiers are not supported.
     lineRef: String
     lineName: String
     publicCode: String

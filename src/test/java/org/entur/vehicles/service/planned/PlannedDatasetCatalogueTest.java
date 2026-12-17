@@ -7,9 +7,12 @@ import org.entur.vehicles.data.model.Operator;
 import org.entur.vehicles.data.model.ServiceJourney;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * The catalogue queries (lines, operators, codespaces, serviceJourneys, serviceJourney) are
@@ -175,5 +178,33 @@ public class PlannedDatasetCatalogueTest {
         assertThat(dataset.hasServiceJourney("A:ServiceJourney:1")).isTrue();
         assertThat(dataset.lineOf("A:ServiceJourney:1")).isNull();
         assertThat(dataset.stats().unresolvedLineRefs()).isZero();
+    }
+
+    /** With java.util.regex these kept a request thread busy for hours, or overflowed its stack */
+    @Test
+    public void clientExpressionsCannotRunAway() {
+        PlannedDataset dataset = new PlannedDataset.Builder()
+                .addOperator("a".repeat(60) + ":Operator:1", "Long")
+                .addLine("a".repeat(60) + ":Line:1", "Long", "1")
+                .addJourneyPattern("JP", List.of())
+                .addServiceJourney("RUT:ServiceJourney:1", "JP", "a".repeat(60) + ":Line:1")
+                .build();
+        String runaway = "(.*a){25}b";
+        String overflowing = "a?".repeat(20_000) + ".*";
+        List<String> ids = List.of("RUT:ServiceJourney:1");
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertThat(dataset.lines(runaway)).isEmpty();
+            assertThat(dataset.operators(runaway)).isEmpty();
+            assertThat(dataset.serviceJourneyIds(runaway, null)).isEmpty();
+            assertThat(dataset.serviceJourneyIds(null, runaway)).isEmpty();
+            assertThat(dataset.serviceJourneys(ids, runaway, null)).isEmpty();
+            assertThat(dataset.serviceJourneys(ids, null, runaway)).isEmpty();
+        });
+
+        assertThatThrownBy(() -> dataset.lines(overflowing)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("codespaceId");
+        assertThatThrownBy(() -> dataset.serviceJourneyIds(overflowing, null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lineRef");
     }
 }

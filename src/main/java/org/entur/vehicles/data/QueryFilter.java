@@ -33,8 +33,8 @@ public class QueryFilter extends AbstractUpdate {
   private Set<DatedServiceJourney> datedServiceJourneyIds;
   private Set<ServiceJourney> serviceJourneys;
 
-  private final LineRegex lineRefPattern;
-  private final LineRegex lineNamePattern;
+  private final ClientRegex lineRefPattern;
+  private final ClientRegex lineNamePattern;
 
   private ZonedDateTime maxDataAge;
 
@@ -90,8 +90,8 @@ public class QueryFilter extends AbstractUpdate {
       this.line = new Line(lineRef, lineName);
     }
     // Compiled once: matching runs per vehicle on every query and per update on every subscription
-    this.lineRefPattern = LineRegex.compile("lineRef", lineRef);
-    this.lineNamePattern = LineRegex.compile("lineName", lineName);
+    this.lineRefPattern = ClientRegex.compile("lineRef", lineRef);
+    this.lineNamePattern = ClientRegex.compile("lineName", lineName);
     this.monitored = monitored;
     this.cancellation = cancellation;
     this.boundingBox = boundingBox;
@@ -260,7 +260,7 @@ public class QueryFilter extends AbstractUpdate {
     return identifiedObj.matches(objectRef_2);
   }
 
-  private boolean matches(LineRegex template, String value) {
+  private boolean matches(ClientRegex template, String value) {
 
     if (template != null) {
 
