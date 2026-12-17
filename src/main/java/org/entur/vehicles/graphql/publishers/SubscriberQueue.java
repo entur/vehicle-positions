@@ -75,7 +75,8 @@ final class SubscriberQueue {
                     List<T> initial;
                     try {
                         initial = snapshot.get();
-                    } catch (RuntimeException e) {
+                    } catch (RuntimeException | Error e) {
+                        // The client never gets a stream it could cancel, so nothing else ends it
                         liveSubscription.dispose();
                         throw e;
                     }

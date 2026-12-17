@@ -30,7 +30,7 @@ public class VehicleUpdateRxPublisher {
     public VehicleUpdateRxPublisher(PrometheusMetricsService metricsService,
             @Value("${entur.vehicle-positions.publisher.shards:" + ShardedSink.DEFAULT_SHARDS + "}") int shards) {
         this.metricsService = metricsService;
-        this.sink = new ShardedSink<>(shards);
+        this.sink = new ShardedSink<>("vehicle", shards);
         this.activeSubscriptions = new ActiveSubscriptions(
                 duration -> metricsService.recordSubscriptionDuration(PrometheusMetricsService.TYPE_VEHICLE, duration));
         metricsService.registerActiveSubscriptions(PrometheusMetricsService.TYPE_VEHICLE, this::currentSubscribers);
@@ -58,7 +58,7 @@ public class VehicleUpdateRxPublisher {
      */
     public Flux<List<VehicleUpdate>> getPublisher(QueryFilter template, String uuid) {
         return activeSubscriptions.track(SubscriberQueue.decouple(
-                        sink.asFlux().filter(template::isMatch), () -> initialData(template),
+                        sink.asFlux(template::isMatch), () -> initialData(template),
                         dropped -> metricsService.markDropped(PrometheusMetricsService.TYPE_VEHICLE, SubscriberQueue.OVERFLOW_REASON, 1))
                 .bufferTimeout(template.getBufferSize(), Duration.of(template.getBufferTimeMillis(), ChronoUnit.MILLIS))
                 .onBackpressureDrop(batch -> metricsService.markDropped(PrometheusMetricsService.TYPE_VEHICLE, "backpressure", batch.size())));

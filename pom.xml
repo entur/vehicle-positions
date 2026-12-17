@@ -85,6 +85,12 @@
 			<groupId>com.google.cloud</groupId>
 			<artifactId>google-cloud-storage</artifactId>
 		</dependency>
+		<!-- Regular expressions from clients, without java.util.regex's backtracking -->
+		<dependency>
+			<groupId>com.google.re2j</groupId>
+			<artifactId>re2j</artifactId>
+			<version>1.8</version>
+		</dependency>
 
 		<dependency>
 			<groupId>io.micrometer</groupId>

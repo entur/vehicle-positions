@@ -17,7 +17,6 @@ import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.StringJoiner;
-import java.util.regex.Pattern;
 
 import static org.entur.vehicles.data.MetricType.UNDEFINED;
 
@@ -34,8 +33,8 @@ public class QueryFilter extends AbstractUpdate {
   private Set<DatedServiceJourney> datedServiceJourneyIds;
   private Set<ServiceJourney> serviceJourneys;
 
-  private final Pattern lineRefPattern;
-  private final Pattern lineNamePattern;
+  private final LineRegex lineRefPattern;
+  private final LineRegex lineNamePattern;
 
   private ZonedDateTime maxDataAge;
 
@@ -91,8 +90,8 @@ public class QueryFilter extends AbstractUpdate {
       this.line = new Line(lineRef, lineName);
     }
     // Compiled once: matching runs per vehicle on every query and per update on every subscription
-    this.lineRefPattern = lineRef != null ? Pattern.compile(lineRef) : null;
-    this.lineNamePattern = lineName != null ? Pattern.compile(lineName) : null;
+    this.lineRefPattern = LineRegex.compile("lineRef", lineRef);
+    this.lineNamePattern = LineRegex.compile("lineName", lineName);
     this.monitored = monitored;
     this.cancellation = cancellation;
     this.boundingBox = boundingBox;
@@ -261,7 +260,7 @@ public class QueryFilter extends AbstractUpdate {
     return identifiedObj.matches(objectRef_2);
   }
 
-  private boolean matches(Pattern template, String value) {
+  private boolean matches(LineRegex template, String value) {
 
     if (template != null) {
 
@@ -269,7 +268,7 @@ public class QueryFilter extends AbstractUpdate {
         // If a template-value is set, null-values does not match
         return false;
       }
-      return template.matcher(value).matches();
+      return template.matches(value);
     }
     return true;
   }

@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Ingest used to emit to WebSocket subscriptions under a single lock, which capped a pod's
@@ -38,13 +38,13 @@ class ShardedSinkTest {
 
     @Test
     void everySubscriptionGetsEveryUpdateWhenManyThreadsEmitAtOnce() throws Exception {
-        ShardedSink<Integer> sink = new ShardedSink<>(4);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 4);
         int subscriberCount = 10;
         List<AtomicInteger> received = new ArrayList<>();
         for (int s = 0; s < subscriberCount; s++) {
             AtomicInteger count = new AtomicInteger();
             received.add(count);
-            subscriptions.add(sink.asFlux().subscribe(v -> count.incrementAndGet()));
+            subscriptions.add(sink.asFlux(v -> true).subscribe(v -> count.incrementAndGet()));
         }
         AtomicInteger failures = new AtomicInteger();
 
@@ -80,10 +80,10 @@ class ShardedSinkTest {
 
     @Test
     void subscriptionsAreSpreadEvenlyAndRefillTheEmptiestShard() {
-        ShardedSink<Integer> sink = new ShardedSink<>(4);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 4);
         List<Disposable> first = new ArrayList<>();
         for (int s = 0; s < 8; s++) {
-            first.add(sink.asFlux().subscribe());
+            first.add(sink.asFlux(v -> true).subscribe());
         }
         assertThat(sink.subscribersPerShard()).containsExactly(2, 2, 2, 2);
 
@@ -100,8 +100,8 @@ class ShardedSinkTest {
         }
         assertThat(emptied).as("both disposed subscriptions were in one shard").isNotNegative();
 
-        subscriptions.add(sink.asFlux().subscribe());
-        subscriptions.add(sink.asFlux().subscribe());
+        subscriptions.add(sink.asFlux(v -> true).subscribe());
+        subscriptions.add(sink.asFlux(v -> true).subscribe());
         assertThat(sink.subscribersPerShard()).containsExactly(2, 2, 2, 2);
         assertThat(sink.currentSubscriberCount()).isEqualTo(8);
         subscriptions.addAll(first);
@@ -109,11 +109,11 @@ class ShardedSinkTest {
 
     @Test
     void theShardIsChosenWhenSubscribedNotWhenTheFluxIsCreated() {
-        ShardedSink<Integer> sink = new ShardedSink<>(4);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 4);
         // Fluxes created together, then subscribed one by one - as when many clients reconnect
         List<Flux<Integer>> fluxes = new ArrayList<>();
         for (int s = 0; s < 4; s++) {
-            fluxes.add(sink.asFlux());
+            fluxes.add(sink.asFlux(v -> true));
         }
         fluxes.forEach(f -> subscriptions.add(f.subscribe()));
         assertThat(sink.subscribersPerShard()).containsExactly(1, 1, 1, 1);
@@ -123,7 +123,7 @@ class ShardedSinkTest {
     private CountDownLatch stuckSubscription(ShardedSink<Integer> sink) {
         CountDownLatch release = new CountDownLatch(1);
         subscriptions.add(release::countDown);
-        subscriptions.add(sink.asFlux().subscribe(v -> {
+        subscriptions.add(sink.asFlux(v -> true).subscribe(v -> {
             try {
                 release.await();
             } catch (InterruptedException e) {
@@ -135,10 +135,10 @@ class ShardedSinkTest {
 
     @Test
     void aStuckSubscriptionHoldsUpNeitherEmitsNorOtherShards() throws Exception {
-        ShardedSink<Integer> sink = new ShardedSink<>(2);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 2);
         stuckSubscription(sink);
         AtomicInteger otherReceived = new AtomicInteger();
-        subscriptions.add(sink.asFlux().subscribe(v -> otherReceived.incrementAndGet()));
+        subscriptions.add(sink.asFlux(v -> true).subscribe(v -> otherReceived.incrementAndGet()));
         assertThat(sink.subscribersPerShard()).containsExactly(1, 1);
 
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
@@ -153,7 +153,7 @@ class ShardedSinkTest {
 
     @Test
     void anUpdateFullShardsCannotTakeIsReportedOnce() {
-        ShardedSink<Integer> sink = new ShardedSink<>(2);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 2);
         stuckSubscription(sink);
         stuckSubscription(sink);
         assertThat(sink.subscribersPerShard()).containsExactly(1, 1);
@@ -171,28 +171,42 @@ class ShardedSinkTest {
     }
 
     @Test
-    void aFatalErrorInOneSubscriptionDoesNotStopItsShard() throws Exception {
-        ShardedSink<Integer> sink = new ShardedSink<>(1);
-        // As a client's regular expression can; Reactor rethrows it instead of cancelling
-        subscriptions.add(sink.asFlux().filter(v -> {
-            if (v == 1) {
-                throw new StackOverflowError("test");
-            }
-            return true;
-        }).subscribe());
+    void aStackOverflowInOneSubscriptionsFilterEndsOnlyThatSubscription() throws Exception {
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 1);
+        // Reactor rethrows this error instead of ending the subscription. Subscribed first, so
+        // the healthy subscription comes after it
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        subscriptions.add(sink.asFlux(v -> {
+            throw new StackOverflowError("test");
+        }).subscribe(v -> { }, error::set));
         List<Integer> received = Collections.synchronizedList(new ArrayList<>());
-        subscriptions.add(sink.asFlux().subscribe(received::add));
+        subscriptions.add(sink.asFlux(v -> true).subscribe(received::add));
 
-        try {
-            sink.emit(1, r -> { });
-        } catch (StackOverflowError e) {
-            // Must not reach the emitting thread either
-            fail("the emitting thread got the subscription's error");
-        }
+        sink.emit(1, r -> { });
         sink.emit(2, r -> { });
 
         await(() -> received.contains(2));
-        assertThat(received).contains(2);
+        assertThat(received).as("every update, also the one that failed elsewhere").containsExactly(1, 2);
+        assertThat(error.get()).as("the failing client is told").isNotNull();
+        assertThat(sink.currentSubscriberCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aSinkWithEveryShardStuckDoesNotHoldUpAnotherSink() throws Exception {
+        ShardedSink<Integer> stuck = new ShardedSink<>("test", ShardedSink.DEFAULT_SHARDS);
+        for (int i = 0; i < ShardedSink.DEFAULT_SHARDS; i++) {
+            stuckSubscription(stuck);
+        }
+        ShardedSink<Integer> other = new ShardedSink<>("test", ShardedSink.DEFAULT_SHARDS);
+        AtomicInteger received = new AtomicInteger();
+        subscriptions.add(other.asFlux(v -> true).subscribe(v -> received.incrementAndGet()));
+
+        stuck.emit(1, r -> { });
+        Thread.sleep(50);
+        other.emit(1, r -> { });
+
+        await(() -> received.get() == 1);
+        assertThat(received).hasValue(1);
     }
 
     private static void await(BooleanSupplier condition) throws InterruptedException {
@@ -204,7 +218,7 @@ class ShardedSinkTest {
 
     @Test
     void noSubscribersIsNotAFailure() {
-        ShardedSink<Integer> sink = new ShardedSink<>(3);
+        ShardedSink<Integer> sink = new ShardedSink<>("test", 3);
         List<Sinks.EmitResult> failures = new ArrayList<>();
         sink.emit(1, failures::add);
         assertThat(failures).isEmpty();
@@ -213,6 +227,6 @@ class ShardedSinkTest {
 
     @Test
     void atLeastOneShard() {
-        assertThatThrownBy(() -> new ShardedSink<Integer>(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ShardedSink<Integer>("test", 0)).isInstanceOf(IllegalArgumentException.class);
     }
 }

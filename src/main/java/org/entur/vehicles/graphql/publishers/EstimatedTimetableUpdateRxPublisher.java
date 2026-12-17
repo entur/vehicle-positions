@@ -30,7 +30,7 @@ public class EstimatedTimetableUpdateRxPublisher {
     public EstimatedTimetableUpdateRxPublisher(PrometheusMetricsService metricsService,
             @Value("${entur.vehicle-positions.publisher.shards:" + ShardedSink.DEFAULT_SHARDS + "}") int shards) {
         this.metricsService = metricsService;
-        this.sink = new ShardedSink<>(shards);
+        this.sink = new ShardedSink<>("timetable", shards);
         this.activeSubscriptions = new ActiveSubscriptions(
                 duration -> metricsService.recordSubscriptionDuration(PrometheusMetricsService.TYPE_TIMETABLE, duration));
         metricsService.registerActiveSubscriptions(PrometheusMetricsService.TYPE_TIMETABLE, this::currentSubscribers);
@@ -58,7 +58,7 @@ public class EstimatedTimetableUpdateRxPublisher {
      */
     public Flux<List<EstimatedTimetableUpdate>> getPublisher(QueryFilter template, String uuid) {
         return activeSubscriptions.track(SubscriberQueue.decouple(
-                        sink.asFlux().filter(template::isMatch), () -> initialData(template),
+                        sink.asFlux(template::isMatch), () -> initialData(template),
                         dropped -> metricsService.markDropped(PrometheusMetricsService.TYPE_TIMETABLE, SubscriberQueue.OVERFLOW_REASON, 1))
                 .bufferTimeout(template.getBufferSize(), Duration.of(template.getBufferTimeMillis(), ChronoUnit.MILLIS))
                 .onBackpressureDrop(batch -> metricsService.markDropped(PrometheusMetricsService.TYPE_TIMETABLE, "backpressure", batch.size())));

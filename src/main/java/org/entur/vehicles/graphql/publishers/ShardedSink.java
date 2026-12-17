@@ -10,6 +10,7 @@ import reactor.util.concurrent.Queues;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * A multicast sink split into shards, each with its own queue drained by one thread, so that
@@ -22,10 +23,10 @@ import java.util.function.Consumer;
  * over half a million offers a second in prd, at most 1.5 % of them for a match, and the thread
  * handoffs took about half of the pod's CPU.
  *
- * <p>Filters run on the drain threads and not in the emit because clients write them, regular
- * expressions included: an expensive one can hold up the subscriptions on its drain thread, but
- * never ingest. The drain threads are the sinks' own, as GraphQL execution and JSON
- * serialisation on Reactor's shared parallel threads could otherwise hold up a whole shard.
+ * <p>Filters run on the drain threads and not in the emit because clients choose them: an
+ * expensive one can hold up the subscriptions on its drain thread, but never ingest. The drain
+ * threads are the sink's own, as another sink's filters, or GraphQL execution and JSON
+ * serialisation on Reactor's shared parallel threads, could otherwise hold up a whole shard.
  *
  * <p>Each subscription sees updates one at a time, in the order they were emitted to its shard.
  * Updates emitted at the same time - such as two versions of one journey processed by two
@@ -44,9 +45,6 @@ final class ShardedSink<T> {
      */
     static final int SHARD_CAPACITY = 16_384;
 
-    /** Shared by all sinks; daemon threads, so they do not keep the application running */
-    private static final Scheduler DRAIN = Schedulers.newParallel("publish", DEFAULT_SHARDS, true);
-
     private final Shard<T>[] shards;
     /** The shard the next subscription's choice starts from */
     private final AtomicInteger nextSubscriptionShard = new AtomicInteger();
@@ -59,8 +57,8 @@ final class ShardedSink<T> {
                 Sinks.many().unicast().onBackpressureBuffer(Queues.<T>get(SHARD_CAPACITY).get());
         private final Sinks.Many<T> subscriptions = Sinks.many().multicast().directBestEffort();
 
-        Shard() {
-            queue.asFlux().publishOn(DRAIN).subscribe(this::deliver);
+        Shard(Scheduler drain) {
+            queue.asFlux().publishOn(drain).subscribe(this::deliver);
         }
 
         /** A Reactor sink rejects overlapping emits, so they are serialised */
@@ -76,21 +74,25 @@ final class ShardedSink<T> {
                 subscriptions.tryEmitNext(value);
             } catch (Throwable t) {
                 // Reactor hands ordinary exceptions to the subscription that threw them, but
-                // rethrows fatal ones, such as the StackOverflowError a regular expression can
-                // cause. Letting it out would end this drain, and all its subscriptions' updates.
+                // rethrows fatal ones, such as an OutOfMemoryError. Letting it out would end this
+                // drain, and all its subscriptions' updates. Those after the one that threw miss
+                // this update, so filters must not get here: see asFlux.
                 LOG.error("Failed to deliver an update to a shard's subscriptions", t);
             }
         }
     }
 
     @SuppressWarnings("unchecked")
-    ShardedSink(int shardCount) {
+    /** @param name of the drain threads: publish-{name}-{n} */
+    ShardedSink(String name, int shardCount) {
         if (shardCount < 1) {
             throw new IllegalArgumentException("shardCount must be at least 1, was " + shardCount);
         }
+        // Daemon threads, so they do not keep the application running
+        Scheduler drain = Schedulers.newParallel("publish-" + name, shardCount, true);
         shards = new Shard[shardCount];
         for (int i = 0; i < shardCount; i++) {
-            shards[i] = new Shard<>();
+            shards[i] = new Shard<>(drain);
         }
     }
 
@@ -115,13 +117,22 @@ final class ShardedSink<T> {
     }
 
     /**
-     * A new subscription's stream, delivered on its shard's drain thread: what follows must be
-     * quick, and request without bound. The shard is chosen when it is subscribed to, not when
+     * A new subscription's stream of the updates {@code filter} accepts, filtered and delivered on
+     * its shard's drain thread: what follows must be quick, and request without bound. A filter
+     * that fails ends its own subscription only. The shard is chosen when it is subscribed to, not when
      * the Flux is created: the one with the fewest subscriptions, ties going round-robin, so a
      * burst of clients reconnecting at once is still spread out.
      */
-    Flux<T> asFlux() {
-        return Flux.defer(() -> leastLoaded().subscriptions.asFlux());
+    Flux<T> asFlux(Predicate<T> filter) {
+        return Flux.defer(() -> leastLoaded().subscriptions.asFlux())
+                .filter(value -> {
+                    try {
+                        return filter.test(value);
+                    } catch (StackOverflowError e) {
+                        // Fatal to Reactor, which would rethrow it: see Shard.deliver
+                        throw new IllegalStateException("Filter overflowed the stack", e);
+                    }
+                });
     }
 
     private Shard<T> leastLoaded() {
