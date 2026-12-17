@@ -11,7 +11,6 @@ import reactor.core.publisher.Flux;
 
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -43,26 +42,31 @@ public class VehicleUpdateRxPublisher {
     }
 
     /**
-     * Called from several Pub/Sub executor threads at once; see {@link ShardedSink}. The only
-     * work here is offering the update to each subscription's queue ({@link SubscriberQueue});
-     * filtering, buffering and WebSocket sends all run on other threads.
+     * Called from several Pub/Sub executor threads at once. The only work here is offering the
+     * update to each shard's queue ({@link ShardedSink}); filtering, buffering and WebSocket
+     * sends all run on other threads.
      */
     public void publishUpdate(VehicleUpdate vehicleUpdate) {
         sink.emit(vehicleUpdate, result ->
                 metricsService.markDropped(PrometheusMetricsService.TYPE_VEHICLE, result.name().toLowerCase(Locale.ROOT), 1));
     }
 
+    /**
+     * {@code template} is required - Subscription always supplies a filter. It runs before the
+     * subscription's queue: most updates match no more than a few subscriptions, and handing
+     * one to a queue costs far more than filtering it.
+     */
     public Flux<List<VehicleUpdate>> getPublisher(QueryFilter template, String uuid) {
-        return activeSubscriptions.track(SubscriberQueue.decouple(sink.asFlux(), this::initialData,
+        return activeSubscriptions.track(SubscriberQueue.decouple(
+                        sink.asFlux().filter(template::isMatch), () -> initialData(template),
                         dropped -> metricsService.markDropped(PrometheusMetricsService.TYPE_VEHICLE, SubscriberQueue.OVERFLOW_REASON, 1))
-                .filter(vehicleUpdate -> template == null || template.isMatch(vehicleUpdate))
                 .bufferTimeout(template.getBufferSize(), Duration.of(template.getBufferTimeMillis(), ChronoUnit.MILLIS))
                 .onBackpressureDrop(batch -> metricsService.markDropped(PrometheusMetricsService.TYPE_VEHICLE, "backpressure", batch.size())));
     }
 
     /** What a new subscription starts with; read only once it receives live updates */
-    private List<VehicleUpdate> initialData() {
-        return repository == null ? List.of() : new ArrayList<>(repository.getVehicles(null));
+    private List<VehicleUpdate> initialData(QueryFilter template) {
+        return repository == null ? List.of() : List.copyOf(repository.getVehicles(template));
     }
 
     /** Open subscriptions, including those still receiving their initial snapshot */

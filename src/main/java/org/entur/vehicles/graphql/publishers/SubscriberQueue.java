@@ -13,21 +13,20 @@ import java.util.function.Supplier;
 /**
  * Gives each subscription its own bounded queue, drained on Reactor's parallel scheduler.
  *
- * <p>The publishers emit from the Pub/Sub executor threads, serialised per shard of subscriptions
- * ({@link ShardedSink}). Without this, each subscription's filter and buffer ran inline under that
- * lock: ingest became a single lane whose cost grew with every connected client, and one slow
- * subscription held up all of them. With it, an emit only offers the update to each
- * subscription's queue; filtering and buffering run in parallel, off the ingest path. Emits to
- * different shards run concurrently, so {@code onOverflow} can be called from several threads at
- * once.
+ * <p>Live updates arrive on the thread that serves all subscriptions of a shard
+ * ({@link ShardedSink}), already filtered: the queue only gets what its subscription matches.
+ * Buffering, GraphQL execution and WebSocket sends then run in parallel, so one slow
+ * subscription does not hold up the others in its shard. Shards run concurrently, so
+ * {@code onOverflow} can be called from several threads at once.
  *
  * <p>A subscription that cannot keep up loses updates once its queue is full - each one counted
- * through {@code onOverflow} - rather than slowing down ingest for everyone else.
+ * through {@code onOverflow} - rather than slowing down its shard.
  */
 final class SubscriberQueue {
 
     /**
-     * Per subscription. At ~1,500 vehicle updates/s this is a few seconds of headroom. A pod
+     * Per subscription, of updates it matches. At ~1,500 vehicle updates/s this is a few
+     * seconds of headroom for a client that takes all of them. A pod
      * catching up on a Pub/Sub backlog emits several times faster; a subscription that cannot
      * drain that fast loses updates, counted as {@link #OVERFLOW_REASON}.
      */
@@ -39,7 +38,7 @@ final class SubscriberQueue {
     }
 
     /**
-     * Requested from the per-subscription queue at a time by the thread that runs the filter and
+     * Requested from the per-subscription queue at a time by the thread that runs the
      * buffer. A subscription that has stopped draining holds up to {@code CAPACITY + HANDOFF}
      * live updates before overflowing.
      */
@@ -55,8 +54,8 @@ final class SubscriberQueue {
      * large snapshot and a slow client took seconds, and every update published meanwhile was
      * lost to that subscription.
      *
-     * @param live       the sink's shared live stream; its emits must be serialised, as the
-     *                   sink's are
+     * @param live       the sink's shared live stream, filtered for this subscription; its emits
+     *                   must be serialised, as the sink's are
      * @param snapshot   read once per subscription, after it has subscribed to {@code live};
      *                   never dropped, as it is emitted only as fast as the subscription drains
      * @param onOverflow called on the publishing thread for each live update the full queue rejects

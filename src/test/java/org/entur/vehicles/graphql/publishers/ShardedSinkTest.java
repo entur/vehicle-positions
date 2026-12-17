@@ -2,26 +2,30 @@ package org.entur.vehicles.graphql.publishers;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.reactivestreams.Subscription;
 import reactor.core.Disposable;
-import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Ingest used to emit to WebSocket subscriptions under a single lock, which capped a pod's
  * throughput whatever its number of Pub/Sub threads: in prd a pod fell ten minutes behind at the
- * morning peak. The sink is now split into shards with a lock each. That must not lose or
- * duplicate updates, and subscriptions must stay spread over the shards.
+ * morning peak. The sink is now split into shards, each with a queue and a thread that drains it.
+ * That must not lose or duplicate updates, a stuck or failing subscription must not hold up
+ * ingest or stop its shard, and subscriptions must stay spread over the shards.
  */
 class ShardedSinkTest {
 
@@ -45,7 +49,8 @@ class ShardedSinkTest {
         AtomicInteger failures = new AtomicInteger();
 
         int threads = 8;
-        int perThread = 5_000;
+        // Together they fit in a shard's queue, however far behind its drain is
+        int perThread = ShardedSink.SHARD_CAPACITY / threads;
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(threads);
         for (int t = 0; t < threads; t++) {
@@ -68,6 +73,7 @@ class ShardedSinkTest {
         // Overlapping emits to one shard would fail with FAIL_NON_SERIALIZED and be lost
         assertThat(failures).hasValue(0);
         for (AtomicInteger count : received) {
+            await(() -> count.get() >= threads * perThread);
             assertThat(count).hasValue(threads * perThread);
         }
     }
@@ -113,72 +119,87 @@ class ShardedSinkTest {
         assertThat(sink.subscribersPerShard()).containsExactly(1, 1, 1, 1);
     }
 
-    @Test
-    void aThreadStuckInOneShardDoesNotStopAnotherThreadReachingTheOtherShards() throws Exception {
-        ShardedSink<Integer> sink = new ShardedSink<>(2);
-        CountDownLatch inside = new CountDownLatch(1);
+    /** In the first shard: stuck on its first update until released */
+    private CountDownLatch stuckSubscription(ShardedSink<Integer> sink) {
         CountDownLatch release = new CountDownLatch(1);
-        CountDownLatch otherReceived = new CountDownLatch(1);
-        // Subscribed first, so in shard 0: blocks on 1 while holding that shard's lock
+        subscriptions.add(release::countDown);
         subscriptions.add(sink.asFlux().subscribe(v -> {
-            if (v == 1) {
-                inside.countDown();
-                try {
-                    release.await();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }));
-        // In shard 1
-        subscriptions.add(sink.asFlux().subscribe(v -> {
-            if (v == 2) {
-                otherReceived.countDown();
-            }
-        }));
-        assertThat(sink.subscribersPerShard()).containsExactly(1, 1);
-
-        Thread stuck = null;
-        Thread other = null;
-        try {
-            // The first emit starts at shard 0 and stays there, holding its lock
-            stuck = Thread.ofPlatform().daemon().start(() -> sink.emit(1, r -> { }));
-            assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
-
-            // The next emit starts at shard 1, so it is delivered there without waiting
-            other = Thread.ofPlatform().daemon().start(() -> sink.emit(2, r -> { }));
-            assertThat(otherReceived.await(5, TimeUnit.SECONDS))
-                    .as("shard 1 got the update while shard 0 was held").isTrue();
-            assertThat(stuck.isAlive()).isTrue();
-        } finally {
-            release.countDown();
-        }
-        stuck.join(5_000);
-        other.join(5_000);
-        assertThat(stuck.isAlive()).isFalse();
-        assertThat(other.isAlive()).isFalse();
+        return release;
     }
 
     @Test
-    void anUpdateNoShardCouldTakeIsReportedOnce() {
-        ShardedSink<Integer> sink = new ShardedSink<>(4);
-        // A subscription that never requests anything: directBestEffort cannot deliver to it,
-        // and a shard where no subscription can take the update fails with FAIL_OVERFLOW
-        for (int s = 0; s < 4; s++) {
-            BaseSubscriber<Integer> noDemand = new BaseSubscriber<>() {
-                @Override
-                protected void hookOnSubscribe(Subscription subscription) {
-                }
-            };
-            sink.asFlux().subscribe(noDemand);
-            subscriptions.add(noDemand);
-        }
-        assertThat(sink.subscribersPerShard()).containsExactly(1, 1, 1, 1);
+    void aStuckSubscriptionHoldsUpNeitherEmitsNorOtherShards() throws Exception {
+        ShardedSink<Integer> sink = new ShardedSink<>(2);
+        stuckSubscription(sink);
+        AtomicInteger otherReceived = new AtomicInteger();
+        subscriptions.add(sink.asFlux().subscribe(v -> otherReceived.incrementAndGet()));
+        assertThat(sink.subscribersPerShard()).containsExactly(1, 1);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (int i = 0; i < 100; i++) {
+                sink.emit(i, r -> { });
+            }
+        }, "emit waited for a subscription");
+
+        await(() -> otherReceived.get() >= 100);
+        assertThat(otherReceived).hasValue(100);
+    }
+
+    @Test
+    void anUpdateFullShardsCannotTakeIsReportedOnce() {
+        ShardedSink<Integer> sink = new ShardedSink<>(2);
+        stuckSubscription(sink);
+        stuckSubscription(sink);
+        assertThat(sink.subscribersPerShard()).containsExactly(1, 1);
 
         List<Sinks.EmitResult> failures = new ArrayList<>();
-        sink.emit(1, failures::add);
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            // The queue, and what the drain thread had already taken from it
+            for (int i = 0; i < ShardedSink.SHARD_CAPACITY + 1_024; i++) {
+                sink.emit(i, r -> { });
+            }
+            sink.emit(-1, failures::add);
+        });
 
         assertThat(failures).containsExactly(Sinks.EmitResult.FAIL_OVERFLOW);
+    }
+
+    @Test
+    void aFatalErrorInOneSubscriptionDoesNotStopItsShard() throws Exception {
+        ShardedSink<Integer> sink = new ShardedSink<>(1);
+        // As a client's regular expression can; Reactor rethrows it instead of cancelling
+        subscriptions.add(sink.asFlux().filter(v -> {
+            if (v == 1) {
+                throw new StackOverflowError("test");
+            }
+            return true;
+        }).subscribe());
+        List<Integer> received = Collections.synchronizedList(new ArrayList<>());
+        subscriptions.add(sink.asFlux().subscribe(received::add));
+
+        try {
+            sink.emit(1, r -> { });
+        } catch (StackOverflowError e) {
+            // Must not reach the emitting thread either
+            fail("the emitting thread got the subscription's error");
+        }
+        sink.emit(2, r -> { });
+
+        await(() -> received.contains(2));
+        assertThat(received).contains(2);
+    }
+
+    private static void await(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!condition.getAsBoolean() && System.nanoTime() < deadline) {
+            Thread.sleep(2);
+        }
     }
 
     @Test
