@@ -10,11 +10,12 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The catalogue queries (lines, operators, codespaces, serviceJourneys, serviceJourney) are
- * served from the planned dataset. Filters keep the regex semantics the old vehicle-backed
- * resolvers had (ObjectRef.matches), results are sorted by ref.
+ * served from the planned dataset. Filters take exact values, lists and wildcards
+ * (ValueFilter), results are sorted by ref.
  */
 public class PlannedDatasetCatalogueTest {
 
@@ -44,7 +45,7 @@ public class PlannedDatasetCatalogueTest {
                 .containsExactly("RUT:Line:1", "RUT:Line:2", "SKY:Line:9");
         assertThat(dataset.lines("RUT")).extracting(Line::getLineRef)
                 .containsExactly("RUT:Line:1", "RUT:Line:2");
-        assertThat(dataset.lines("R.*")).withFailMessage("codespace filters keep regex semantics")
+        assertThat(dataset.lines("R.*")).withFailMessage(".* is read as a wildcard")
                 .hasSize(2);
         assertThat(dataset.lines("BAH")).isEmpty();
     }
@@ -175,5 +176,25 @@ public class PlannedDatasetCatalogueTest {
         assertThat(dataset.hasServiceJourney("A:ServiceJourney:1")).isTrue();
         assertThat(dataset.lineOf("A:ServiceJourney:1")).isNull();
         assertThat(dataset.stats().unresolvedLineRefs()).isZero();
+    }
+
+    @Test
+    public void filtersTakeListsAndWildcardsButNotRegularExpressions() {
+        PlannedDataset dataset = dataset();
+        List<String> ids = List.of("RUT:ServiceJourney:1", "SKY:ServiceJourney:1");
+
+        assertThat(dataset.lines("RUT|SKY")).hasSize(3);
+        assertThat(dataset.operators("S*")).extracting(Operator::getName).containsExactly("Skyss");
+        assertThat(dataset.serviceJourneyIds("RUT:Line:2|SKY:Line:*", null))
+                .containsExactly("RUT:ServiceJourney:3", "SKY:ServiceJourney:1");
+        assertThat(dataset.serviceJourneys(ids, "SKY:*", null)).extracting(ServiceJourney::getId)
+                .containsExactly("SKY:ServiceJourney:1");
+
+        assertThatThrownBy(() -> dataset.lines("(RUT)")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("codespaceId");
+        assertThatThrownBy(() -> dataset.operators("(RUT)")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> dataset.serviceJourneyIds("RUT:Line:[0-9]", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("lineRef");
+        assertThatThrownBy(() -> dataset.serviceJourneys(ids, null, "(RUT)")).isInstanceOf(IllegalArgumentException.class);
     }
 }

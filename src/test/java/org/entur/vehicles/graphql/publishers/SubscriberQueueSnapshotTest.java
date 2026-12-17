@@ -139,4 +139,17 @@ class SubscriberQueueSnapshotTest {
         release.countDown();
         assertThat(live.currentSubscriberCount()).isZero();
     }
+
+    /** The client never gets a stream it could cancel, so nothing else would end it */
+    @Test
+    void aFatalErrorWhileReadingTheSnapshotLeavesTheLiveStream() {
+        try {
+            subscription = SubscriberQueue.<Integer>decouple(live.asFlux(), () -> {
+                throw new StackOverflowError("test");
+            }, v -> { }).subscribe(v -> { }, e -> { });
+        } catch (StackOverflowError e) {
+            // Reactor rethrows fatal errors to the subscriber
+        }
+        assertThat(live.currentSubscriberCount()).isZero();
+    }
 }

@@ -170,7 +170,7 @@ class QueryFilterTest {
             MetricType.QUERY,
             null, null, null, null, null, null,
             "TST:Line:123",  // lineRef
-            "Test.*",        // lineName regex
+            "Test.*",        // lineName wildcard
             null, null, null, null
     );
 
@@ -190,7 +190,7 @@ class QueryFilterTest {
   }
 
   @Test
-  void aLineRefRegexMatchesVehiclesAndTimetables() {
+  void aLineRefWildcardMatchesVehiclesAndTimetables() {
     QueryFilter filter = lineFilter("TST:Line:1.*", null);
 
     VehicleUpdate vehicle = new VehicleUpdate();
@@ -206,7 +206,7 @@ class QueryFilterTest {
   }
 
   @Test
-  void aLineRegexMustMatchTheWholeValue() {
+  void aLineFilterMustMatchTheWholeValue() {
     VehicleUpdate update = new VehicleUpdate();
     update.setLine(new Line("TST:Line:123", "Test Line"));
 
@@ -223,13 +223,13 @@ class QueryFilterTest {
   }
 
   /**
-   * Compiled once when the filter is built, so a malformed pattern is a bad request for the
+   * Checked once when the filter is built, so a regular expression is a bad request for the
    * query or subscription rather than an exception per vehicle or per published update.
    */
   @Test
-  void anInvalidLineRegexIsRejectedWhenTheFilterIsBuilt() {
+  void aLineRegexIsRejectedWhenTheFilterIsBuilt() {
     assertThrows(IllegalArgumentException.class, () -> lineFilter("TST:Line:(", null));
-    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "[A"));
+    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "[A-Z]+"));
   }
 
   private static QueryFilter lineFilter(String lineRef, String lineName) {

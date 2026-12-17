@@ -76,7 +76,7 @@ public class SituationFilter {
         this.metricsService = metricsService;
         this.metricType = metricType != null ? metricType : UNDEFINED;
         this.situationNumbers = situationNumbers;
-        this.codespace = codespaceId != null ? Codespace.getCodespace(codespaceId) : null;
+        this.codespace = codespaceId != null ? Codespace.uncached(codespaceId) : null;
         this.operatorRef = operatorRef;
         this.lineRef = lineRef;
         // An empty set can only arise from a null ref expanded by a caller that skipped the

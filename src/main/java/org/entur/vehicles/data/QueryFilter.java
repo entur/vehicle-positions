@@ -17,7 +17,6 @@ import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.StringJoiner;
-import java.util.regex.Pattern;
 
 import static org.entur.vehicles.data.MetricType.UNDEFINED;
 
@@ -34,8 +33,8 @@ public class QueryFilter extends AbstractUpdate {
   private Set<DatedServiceJourney> datedServiceJourneyIds;
   private Set<ServiceJourney> serviceJourneys;
 
-  private final Pattern lineRefPattern;
-  private final Pattern lineNamePattern;
+  private final ValueFilter lineRefFilter;
+  private final ValueFilter lineNameFilter;
 
   private ZonedDateTime maxDataAge;
 
@@ -83,16 +82,16 @@ public class QueryFilter extends AbstractUpdate {
       this.operator = OperatorService.getOperator(operatorRef);
     }
     if (codespaceId != null) {
-      this.codespace = Codespace.getCodespace(codespaceId);
+      this.codespace = Codespace.uncached(codespaceId);
     }
     this.mode = mode;
     this.vehicleIds = vehicleIds;
     if (lineRef != null || lineName != null) {
       this.line = new Line(lineRef, lineName);
     }
-    // Compiled once: matching runs per vehicle on every query and per update on every subscription
-    this.lineRefPattern = lineRef != null ? Pattern.compile(lineRef) : null;
-    this.lineNamePattern = lineName != null ? Pattern.compile(lineName) : null;
+    // Parsed once: matching runs per vehicle on every query and per update on every subscription
+    this.lineRefFilter = ValueFilter.forRef("lineRef", lineRef);
+    this.lineNameFilter = ValueFilter.forName("lineName", lineName);
     this.monitored = monitored;
     this.cancellation = cancellation;
     this.boundingBox = boundingBox;
@@ -168,8 +167,8 @@ public class QueryFilter extends AbstractUpdate {
       isCompleteMatch = matches(vehicleIds, vehicleUpdate.getVehicleId());
     }
     if (isCompleteMatch && line != null) {
-      isCompleteMatch = matches(lineRefPattern, vehicleUpdate.getLine().getLineRef());
-      isCompleteMatch = isCompleteMatch && matches(lineNamePattern, vehicleUpdate.getLine().getLineName());
+      isCompleteMatch = matches(lineRefFilter, vehicleUpdate.getLine().getLineRef());
+      isCompleteMatch = isCompleteMatch && matches(lineNameFilter, vehicleUpdate.getLine().getLineName());
     }
     if (isCompleteMatch && monitored != null) {
       isCompleteMatch = monitored.equals(vehicleUpdate.getMonitored());
@@ -216,8 +215,8 @@ public class QueryFilter extends AbstractUpdate {
       isCompleteMatch = matches(vehicleIds, timetableUpdate.getVehicleId());
     }
     if (isCompleteMatch && line != null) {
-      isCompleteMatch = matches(lineRefPattern, timetableUpdate.getLine().getLineRef());
-      isCompleteMatch = isCompleteMatch && matches(lineNamePattern, timetableUpdate.getLine().getLineName());
+      isCompleteMatch = matches(lineRefFilter, timetableUpdate.getLine().getLineRef());
+      isCompleteMatch = isCompleteMatch && matches(lineNameFilter, timetableUpdate.getLine().getLineName());
     }
     if (isCompleteMatch && monitored != null) {
       isCompleteMatch = monitored.equals(timetableUpdate.getMonitored());
@@ -261,7 +260,7 @@ public class QueryFilter extends AbstractUpdate {
     return identifiedObj.matches(objectRef_2);
   }
 
-  private boolean matches(Pattern template, String value) {
+  private boolean matches(ValueFilter template, String value) {
 
     if (template != null) {
 
@@ -269,7 +268,7 @@ public class QueryFilter extends AbstractUpdate {
         // If a template-value is set, null-values does not match
         return false;
       }
-      return template.matcher(value).matches();
+      return template.matches(value);
     }
     return true;
   }

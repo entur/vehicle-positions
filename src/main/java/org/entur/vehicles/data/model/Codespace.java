@@ -22,6 +22,14 @@ public class Codespace extends ObjectRef {
         }
     }
 
+    /**
+     * For what a client sends: {@link #getCodespace} keeps every id for an hour after its last
+     * use, without a limit, so made-up ones could fill the heap. Equal to the cached one.
+     */
+    public static Codespace uncached(String codespaceId) {
+        return new Codespace(codespaceId);
+    }
+
     private Codespace(String id) {
         super(id);
     }
