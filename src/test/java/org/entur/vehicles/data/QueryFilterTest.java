@@ -229,7 +229,7 @@ class QueryFilterTest {
   @Test
   void aLineRegexIsRejectedWhenTheFilterIsBuilt() {
     assertThrows(IllegalArgumentException.class, () -> lineFilter("TST:Line:(", null));
-    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "[A"));
+    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "[A-Z]+"));
   }
 
   private static QueryFilter lineFilter(String lineRef, String lineName) {
