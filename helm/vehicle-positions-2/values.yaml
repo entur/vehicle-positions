@@ -1,10 +1,12 @@
 default_replicas: 4
 
 resources:
-  memLimit: 8G
+  # In prd, pods up for five days used up to 7.3 GiB (7.9 GB) with the 6 GiB heap, nearly all of
+  # it anonymous memory the kernel cannot reclaim: 126 MiB short of being OOM-killed at 8G.
+  memLimit: 9G
   cpuRequest: '3'
-  # Heap plus about 1 GB for metaspace, thread stacks and direct buffers
-  memRequest: 7G
+  # What a pod that has been up for some days really uses; the heap stays fully committed
+  memRequest: 8G
   # On 2026-11-26 a pod's live heap reached 5 GB of 5 GiB at the morning peak and it spent
   # 12 minutes in back-to-back full GCs, ten minutes behind on Pub/Sub. Most of it was a
   # graphql-java leak per subscription event; this is headroom until that fix is deployed.
@@ -30,9 +32,9 @@ configMap:
   parallel:
     streamcount: 1
     # Executor threads for each of the VM, ET and SX subscribers. Every pod ingests the whole
-    # feed, so this - not the number of pods - sets how much one pod can take in. Emits to
-    # WebSocket subscriptions are spread over entur.vehicle-positions.publisher.shards (default
-    # 8) locks; more threads than shards gains little.
+    # feed, so this - not the number of pods - sets how much one pod can take in. Updates are
+    # handed to WebSocket subscriptions through entur.vehicle-positions.publisher.shards
+    # (default 8) queues, each drained by one thread.
     threadcount: 8
   plannedData:
     enabled: true

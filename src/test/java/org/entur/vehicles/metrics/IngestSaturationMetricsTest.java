@@ -20,7 +20,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -79,32 +78,32 @@ class IngestSaturationMetricsTest {
 
     @Test
     void aSubscriptionStillReceivingItsSnapshotIsCounted() throws Exception {
-        // More than the subscription's queue holds, behind a filter stuck on the first one: the
+        // More than the subscription's queue holds, to a client stuck on the first batch: the
         // snapshot cannot finish - as when a slow client reconnects to a pod with tens of
         // thousands of vehicles
         List<VehicleUpdate> snapshot = new ArrayList<>();
         for (int i = 0; i < 5_000; i++) {
             snapshot.add(new VehicleUpdate());
         }
+        QueryFilter all = new QueryFilter(metrics, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, 20, 50);
         VehicleRepository repository = Mockito.mock(VehicleRepository.class);
-        when(repository.getVehicles(null)).thenReturn(snapshot);
+        when(repository.getVehicles(all)).thenReturn(snapshot);
         VehicleUpdateRxPublisher vehicles = new VehicleUpdateRxPublisher(metrics);
         vehicles.setRepository(repository);
 
-        CountDownLatch inFilter = new CountDownLatch(1);
+        CountDownLatch inClient = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        QueryFilter stuck = Mockito.mock(QueryFilter.class);
-        when(stuck.getBufferSize()).thenReturn(20);
-        when(stuck.getBufferTimeMillis()).thenReturn(50);
-        when(stuck.isMatch(any(VehicleUpdate.class))).thenAnswer(invocation -> {
-            inFilter.countDown();
-            release.await();
-            return true;
+        Disposable subscription = vehicles.getPublisher(all, "slow").subscribe(batch -> {
+            inClient.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         });
-
-        Disposable subscription = vehicles.getPublisher(stuck, "slow").subscribe();
         try {
-            assertThat(inFilter.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(inClient.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(gauge("app.vehicles.subscriptions.active", "vehicle")).isEqualTo(1);
         } finally {
             release.countDown();

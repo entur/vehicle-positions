@@ -1,69 +1,111 @@
 package org.entur.vehicles.graphql.publishers;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
+import reactor.util.concurrent.Queues;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
- * A multicast sink split into shards, each with its own lock, so that several Pub/Sub executor
- * threads can publish at the same time.
+ * A multicast sink split into shards, each with its own queue drained by one thread, so that
+ * publishing costs the Pub/Sub executor threads the same however many subscriptions there are.
  *
- * <p>A Reactor sink rejects overlapping emits, so a single sink needs one lock around every
- * emit, and an emit offers the update to every subscription's queue: about 130 µs with 180
- * subscriptions. Ingest then had a single lane, however many executor threads it had: in prd a
- * pod on a slower node fell ten minutes behind at the morning peak while its node had CPU to
- * spare, and adding pods cannot help, as each one ingests the whole feed. With shards, each
- * subscription lives in one shard, and each emit walks all shards starting from the next one in
- * turn, so concurrent emits mostly start, and stay, on different shards.
+ * <p>An emit only offers the update to each shard's queue. The shard's drain thread then passes
+ * it to the shard's subscriptions, which filter it right there: only what a subscription matches
+ * is handed on to its own queue ({@link SubscriberQueue}). Emits used to hand every update to
+ * every subscription's queue, to be filtered on the other side. With 500 subscriptions that was
+ * over half a million offers a second in prd, at most 1.5 % of them for a match, and the thread
+ * handoffs took about half of the pod's CPU.
  *
- * <p>Each subscription still sees updates one at a time, in the order they were emitted to its
- * shard. Updates from different executor threads never had a defined order, but with one lock
- * every subscription saw the same order. Now two updates emitted at the same time - such as two
- * versions of one journey processed by two threads within about 100 µs - can reach subscriptions
- * in different shards in different orders. The next update for that journey or vehicle corrects
- * it.
+ * <p>Filters run on the drain threads and not in the emit because clients write them, regular
+ * expressions included: an expensive one can hold up the subscriptions on its drain thread, but
+ * never ingest. The drain threads are the sinks' own, as GraphQL execution and JSON
+ * serialisation on Reactor's shared parallel threads could otherwise hold up a whole shard.
+ *
+ * <p>Each subscription sees updates one at a time, in the order they were emitted to its shard.
+ * Updates emitted at the same time - such as two versions of one journey processed by two
+ * threads - can reach subscriptions in different shards in different orders. The next update for
+ * that journey or vehicle corrects it.
  */
 final class ShardedSink<T> {
 
-    /** Matches the Pub/Sub executor threads per subscriber in prd */
+    private static final Logger LOG = LoggerFactory.getLogger(ShardedSink.class);
+
     static final int DEFAULT_SHARDS = 8;
 
-    private final Sinks.Many<T>[] shards;
+    /**
+     * Updates waiting per shard: over ten seconds of vehicle updates at the normal rate. A drain
+     * thread handles them many times faster than that, so it only fills if a filter is stuck.
+     */
+    static final int SHARD_CAPACITY = 16_384;
+
+    /** Shared by all sinks; daemon threads, so they do not keep the application running */
+    private static final Scheduler DRAIN = Schedulers.newParallel("publish", DEFAULT_SHARDS, true);
+
+    private final Shard<T>[] shards;
     /** The shard the next subscription's choice starts from */
     private final AtomicInteger nextSubscriptionShard = new AtomicInteger();
-    /** The shard the next emit starts from */
+    /** The shard the next emit starts from, so concurrent emits mostly start on different locks */
     private final AtomicInteger nextEmitShard = new AtomicInteger();
+
+    private static final class Shard<T> {
+
+        private final Sinks.Many<T> queue =
+                Sinks.many().unicast().onBackpressureBuffer(Queues.<T>get(SHARD_CAPACITY).get());
+        private final Sinks.Many<T> subscriptions = Sinks.many().multicast().directBestEffort();
+
+        Shard() {
+            queue.asFlux().publishOn(DRAIN).subscribe(this::deliver);
+        }
+
+        /** A Reactor sink rejects overlapping emits, so they are serialised */
+        synchronized Sinks.EmitResult offer(T value) {
+            return queue.tryEmitNext(value);
+        }
+
+        /** Only called by the shard's drain, one update at a time, so this needs no lock */
+        private void deliver(T value) {
+            try {
+                // The result is not checked: subscriptions request without bound (SubscriberQueue
+                // counts what it cannot hold), and having no subscriptions is not a failure
+                subscriptions.tryEmitNext(value);
+            } catch (Throwable t) {
+                // Reactor hands ordinary exceptions to the subscription that threw them, but
+                // rethrows fatal ones, such as the StackOverflowError a regular expression can
+                // cause. Letting it out would end this drain, and all its subscriptions' updates.
+                LOG.error("Failed to deliver an update to a shard's subscriptions", t);
+            }
+        }
+    }
 
     @SuppressWarnings("unchecked")
     ShardedSink(int shardCount) {
         if (shardCount < 1) {
             throw new IllegalArgumentException("shardCount must be at least 1, was " + shardCount);
         }
-        shards = new Sinks.Many[shardCount];
+        shards = new Shard[shardCount];
         for (int i = 0; i < shardCount; i++) {
-            shards[i] = Sinks.many().multicast().directBestEffort();
+            shards[i] = new Shard<>();
         }
     }
 
     /**
-     * Offers {@code value} to every subscription. Thread-safe.
+     * Offers {@code value} to every shard. Thread-safe, and never waits for a subscription.
      *
-     * @param onFailure called at most once per emit, with the first shard's failed result other
-     *                  than "no subscribers", so a lost update is counted once
+     * @param onFailure called at most once per emit, with the first failed shard's result, so a
+     *                  lost update is counted once
      */
     void emit(T value, Consumer<Sinks.EmitResult> onFailure) {
         int start = Math.floorMod(nextEmitShard.getAndIncrement(), shards.length);
         Sinks.EmitResult failure = null;
         for (int n = 0; n < shards.length; n++) {
-            Sinks.Many<T> shard = shards[(start + n) % shards.length];
-            Sinks.EmitResult result;
-            synchronized (shard) {
-                result = shard.tryEmitNext(value);
-            }
-            // No subscribers means nobody is listening, not a lost update
-            if (failure == null && result.isFailure() && result != Sinks.EmitResult.FAIL_ZERO_SUBSCRIBER) {
+            Sinks.EmitResult result = shards[(start + n) % shards.length].offer(value);
+            if (failure == null && result.isFailure()) {
                 failure = result;
             }
         }
@@ -73,21 +115,22 @@ final class ShardedSink<T> {
     }
 
     /**
-     * A new subscription's stream. The shard is chosen when it is subscribed to, not when the
-     * Flux is created: the one with the fewest subscriptions, ties going round-robin, so a burst
-     * of clients reconnecting at once is still spread out.
+     * A new subscription's stream, delivered on its shard's drain thread: what follows must be
+     * quick, and request without bound. The shard is chosen when it is subscribed to, not when
+     * the Flux is created: the one with the fewest subscriptions, ties going round-robin, so a
+     * burst of clients reconnecting at once is still spread out.
      */
     Flux<T> asFlux() {
-        return Flux.defer(() -> leastLoaded().asFlux());
+        return Flux.defer(() -> leastLoaded().subscriptions.asFlux());
     }
 
-    private Sinks.Many<T> leastLoaded() {
+    private Shard<T> leastLoaded() {
         int offset = Math.floorMod(nextSubscriptionShard.getAndIncrement(), shards.length);
-        Sinks.Many<T> least = null;
+        Shard<T> least = null;
         int leastCount = Integer.MAX_VALUE;
         for (int n = 0; n < shards.length; n++) {
-            Sinks.Many<T> shard = shards[(offset + n) % shards.length];
-            int count = shard.currentSubscriberCount();
+            Shard<T> shard = shards[(offset + n) % shards.length];
+            int count = shard.subscriptions.currentSubscriberCount();
             if (count < leastCount) {
                 least = shard;
                 leastCount = count;
@@ -98,8 +141,8 @@ final class ShardedSink<T> {
 
     int currentSubscriberCount() {
         int count = 0;
-        for (Sinks.Many<T> shard : shards) {
-            count += shard.currentSubscriberCount();
+        for (Shard<T> shard : shards) {
+            count += shard.subscriptions.currentSubscriberCount();
         }
         return count;
     }
@@ -108,7 +151,7 @@ final class ShardedSink<T> {
     int[] subscribersPerShard() {
         int[] counts = new int[shards.length];
         for (int i = 0; i < shards.length; i++) {
-            counts[i] = shards[i].currentSubscriberCount();
+            counts[i] = shards[i].subscriptions.currentSubscriberCount();
         }
         return counts;
     }

@@ -26,7 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
- * publishUpdate runs on the Pub/Sub executor threads, under a lock every one of them contends on.
+ * publishUpdate runs on the Pub/Sub executor threads, under locks they contend on.
  * It used to run each subscription's filter and buffer inline, so ingest slowed down with every
  * connected client and one slow subscription held up all of them - in prd the busiest pods fell
  * ten minutes behind and Pub/Sub expired positions before they were processed. A subscription's
@@ -62,6 +62,15 @@ class SlowSubscriberIsolationTest {
         return filter;
     }
 
+    /** A client that has stopped reading */
+    private void awaitRelease() {
+        try {
+            release.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static VehicleUpdate vehicle() {
         VehicleUpdate update = new VehicleUpdate();
         update.setCodespace(CODESPACE);
@@ -76,7 +85,7 @@ class SlowSubscriberIsolationTest {
     @Test
     void aStuckSubscriptionDoesNotBlockPublishingOrOtherSubscriptions() throws Exception {
         VehicleUpdateRxPublisher publisher = new VehicleUpdateRxPublisher(metrics);
-        subscriptions.add(publisher.getPublisher(blockingFilter(), "stuck").subscribe());
+        subscriptions.add(publisher.getPublisher(matchAll(), "stuck").subscribe(b -> awaitRelease()));
         AtomicInteger received = new AtomicInteger();
         subscriptions.add(publisher.getPublisher(matchAll(), "healthy").subscribe(b -> received.addAndGet(b.size())));
 
@@ -96,10 +105,28 @@ class SlowSubscriberIsolationTest {
             }
         }, "publishUpdate waited on a subscription's own work");
 
-        // The stuck subscription holds one update in its filter, and CAPACITY plus HANDOFF queued
+        // The stuck subscription holds one batch, and CAPACITY plus HANDOFF queued
         assertTrue(dropped("vehicle", "subscriber_queue_full")
-                        >= total - SubscriberQueue.CAPACITY - SubscriberQueue.HANDOFF - 1,
+                        >= total - SubscriberQueue.CAPACITY - SubscriberQueue.HANDOFF - 20,
                 "overflow of a stuck subscription must be counted as dropped");
+    }
+
+    /** Filters are written by clients, regular expressions included */
+    @Test
+    void aStuckFilterDoesNotBlockPublishingOrSubscriptionsInOtherShards() throws Exception {
+        VehicleUpdateRxPublisher publisher = new VehicleUpdateRxPublisher(metrics, 2);
+        subscriptions.add(publisher.getPublisher(blockingFilter(), "stuck").subscribe());
+        AtomicInteger received = new AtomicInteger();
+        subscriptions.add(publisher.getPublisher(matchAll(), "healthy").subscribe(b -> received.addAndGet(b.size())));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            for (int i = 0; i < 100; i++) {
+                publisher.publishUpdate(vehicle());
+            }
+            while (received.get() < 100) {
+                Thread.sleep(5);
+            }
+        }, "a stuck filter held up publishing or another shard");
     }
 
     @Test

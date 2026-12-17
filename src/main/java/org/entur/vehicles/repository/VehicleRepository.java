@@ -1,6 +1,5 @@
 package org.entur.vehicles.repository;
 
-import com.google.common.collect.Maps;
 import org.entur.avro.realtime.siri.model.MonitoredVehicleJourneyRecord;
 import org.entur.avro.realtime.siri.model.VehicleActivityRecord;
 import org.entur.vehicles.data.OccupancyEnumeration;
@@ -35,7 +34,6 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 
 import static org.entur.vehicles.repository.helpers.Util.containsValues;
 import static org.entur.vehicles.repository.helpers.Util.convert;
@@ -343,13 +341,14 @@ public class VehicleRepository {
     if (filter != null) {
       final long filteringStart = System.currentTimeMillis();
 
-      final Map<StorageKey, VehicleUpdate> vehicleUpdates = Maps.filterValues(vehicles, filter::isMatch);
+      // A copy, not a view: a view filters the whole map again on every size() and iteration
+      final List<VehicleUpdate> vehicleUpdates = vehicles.values().stream().filter(filter::isMatch).toList();
       final long filteringDone = System.currentTimeMillis();
 
       if (filteringDone - filteringStart > 50) {
         LOG.info("Filtering vehicles took {} ms", (filteringDone - filteringStart));
       }
-      return vehicleUpdates.values();
+      return vehicleUpdates;
     }
 
     return vehicles.values();
