@@ -7,12 +7,10 @@ import org.entur.vehicles.data.model.ServiceJourney;
 import org.entur.vehicles.data.model.ServiceJourneyIdAndDate;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QueryFilterTest {
@@ -172,7 +170,7 @@ class QueryFilterTest {
             MetricType.QUERY,
             null, null, null, null, null, null,
             "TST:Line:123",  // lineRef
-            "Test.*",        // lineName regex
+            "Test.*",        // lineName wildcard
             null, null, null, null
     );
 
@@ -192,7 +190,7 @@ class QueryFilterTest {
   }
 
   @Test
-  void aLineRefRegexMatchesVehiclesAndTimetables() {
+  void aLineRefWildcardMatchesVehiclesAndTimetables() {
     QueryFilter filter = lineFilter("TST:Line:1.*", null);
 
     VehicleUpdate vehicle = new VehicleUpdate();
@@ -208,7 +206,7 @@ class QueryFilterTest {
   }
 
   @Test
-  void aLineRegexMustMatchTheWholeValue() {
+  void aLineFilterMustMatchTheWholeValue() {
     VehicleUpdate update = new VehicleUpdate();
     update.setLine(new Line("TST:Line:123", "Test Line"));
 
@@ -225,11 +223,11 @@ class QueryFilterTest {
   }
 
   /**
-   * Compiled once when the filter is built, so a malformed pattern is a bad request for the
+   * Checked once when the filter is built, so a regular expression is a bad request for the
    * query or subscription rather than an exception per vehicle or per published update.
    */
   @Test
-  void anInvalidLineRegexIsRejectedWhenTheFilterIsBuilt() {
+  void aLineRegexIsRejectedWhenTheFilterIsBuilt() {
     assertThrows(IllegalArgumentException.class, () -> lineFilter("TST:Line:(", null));
     assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "[A"));
   }
@@ -314,55 +312,5 @@ class QueryFilterTest {
     update.setLine(new Line("TST:Line:123", "A - B"));
 
     assertFalse(filter.isMatch(update));
-  }
-
-  private static VehicleUpdate onLine(String lineRef, String lineName) {
-    VehicleUpdate update = new VehicleUpdate();
-    update.setLine(new Line(lineRef, lineName));
-    return update;
-  }
-
-  /**
-   * Clients write these expressions, and they run on threads that serve many other clients. With
-   * java.util.regex each of these runs for hours or more.
-   */
-  @Test
-  void aBacktrackingRegexMatchesInLinearTime() {
-    VehicleUpdate update = onLine("TST:Line:1", "a".repeat(60));
-    for (String regex : new String[] {"(.*a){25}b", "(?:^|^)".repeat(40) + "z", ".*(?:a?|b?)" + "(?:a?|b?)".repeat(40) + "z"}) {
-      assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertFalse(lineFilter(null, regex).isMatch(update)), regex);
-    }
-  }
-
-  @Test
-  void aRegexTooLargeToMatchSafelyIsRejected() {
-    // Compiles with java.util.regex, then overflows the stack when it is matched
-    String overflowing = "a?".repeat(20_000) + ".*";
-    assertThrows(IllegalArgumentException.class, () -> lineFilter(overflowing, null));
-    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "((a{100}){100}){100}"));
-    assertThrows(IllegalArgumentException.class, () -> lineFilter(null, "(".repeat(20_000) + "a" + ")".repeat(20_000)));
-  }
-
-  @Test
-  void aRegexThatNeedsBacktrackingIsRejectedWithAnExplanation() {
-    IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> lineFilter("(?!TST:).*", null));
-    assertTrue(e.getMessage().contains("lineRef"), e.getMessage());
-    assertTrue(e.getMessage().contains("(?!"), e.getMessage());
-  }
-
-  @Test
-  void ordinaryRegexesStillMatchTheWholeValue() {
-    VehicleUpdate update = onLine("TST:Line:12", "Bærum - Sentrum");
-    assertTrue(lineFilter("TST:Line:(1|12|123)", null).isMatch(update));
-    assertTrue(lineFilter("(TST|RUT):Line:[0-9]+", "(?i).*sentrum").isMatch(update));
-    assertTrue(lineFilter(null, "B.rum.*").isMatch(update));
-    assertFalse(lineFilter("TST:Line:1", null).isMatch(update));
-    assertFalse(lineFilter(null, "Sentrum").isMatch(update));
-    // A hundred lines in one expression
-    StringBuilder many = new StringBuilder("TST:Line:12");
-    for (int i = 0; i < 100; i++) {
-      many.append("|ATB:Line:2_").append(i);
-    }
-    assertTrue(lineFilter(many.toString(), null).isMatch(update));
   }
 }

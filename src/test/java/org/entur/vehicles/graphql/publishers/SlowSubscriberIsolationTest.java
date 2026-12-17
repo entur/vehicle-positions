@@ -111,7 +111,7 @@ class SlowSubscriberIsolationTest {
                 "overflow of a stuck subscription must be counted as dropped");
     }
 
-    /** Filters are written by clients, regular expressions included */
+    /** Filters are chosen by clients */
     @Test
     void aStuckFilterDoesNotBlockPublishingOrSubscriptionsInOtherShards() throws Exception {
         VehicleUpdateRxPublisher publisher = new VehicleUpdateRxPublisher(metrics, 2);

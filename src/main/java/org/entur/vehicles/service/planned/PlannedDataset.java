@@ -1,6 +1,6 @@
 package org.entur.vehicles.service.planned;
 
-import org.entur.vehicles.data.ClientRegex;
+import org.entur.vehicles.data.ValueFilter;
 import org.entur.vehicles.data.VehicleModeEnumeration;
 import org.entur.vehicles.data.model.Codespace;
 import org.entur.vehicles.data.model.DatedServiceJourney;
@@ -199,13 +199,12 @@ public final class PlannedDataset {
         return patterns != null ? patterns : NO_PATTERNS;
     }
 
-    // ---- Catalogue: what the export declares, independent of live vehicles. Filters keep
-    // ---- the regex semantics of the old vehicle-backed resolvers (ObjectRef.matches);
-    // ---- results are sorted by ref.
+    // ---- Catalogue: what the export declares, independent of live vehicles. Filters are
+    // ---- exact values, lists or wildcards (ValueFilter); results are sorted by ref.
 
-    /** All lines, or those whose codespace matches the given codespace pattern. */
+    /** All lines, or those whose codespace matches the given filter. */
     public List<Line> lines(String codespaceId) {
-        ClientRegex codespace = ClientRegex.compile("codespaceId", codespaceId);
+        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
         List<Line> result = new ArrayList<>();
         for (Line line : lines.values()) {
             if (codespace == null || codespace.matches(codespaceOf(line.getLineRef()))) {
@@ -216,9 +215,9 @@ public final class PlannedDataset {
         return result;
     }
 
-    /** All operators, or those whose codespace matches the given codespace pattern. */
+    /** All operators, or those whose codespace matches the given filter. */
     public List<Operator> operators(String codespaceId) {
-        ClientRegex codespace = ClientRegex.compile("codespaceId", codespaceId);
+        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
         List<Operator> result = new ArrayList<>();
         for (Operator operator : operators.values()) {
             if (codespace == null || codespace.matches(codespaceOf(operator.getOperatorRef()))) {
@@ -240,8 +239,8 @@ public final class PlannedDataset {
      * Journeys whose line the export does not declare are not part of the catalogue.
      */
     public List<String> serviceJourneyIds(String lineRef, String codespaceId) {
-        ClientRegex line = ClientRegex.compile("lineRef", lineRef);
-        ClientRegex codespace = ClientRegex.compile("codespaceId", codespaceId);
+        ValueFilter line = ValueFilter.compile("lineRef", lineRef);
+        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
         List<String> result = new ArrayList<>();
         for (Map.Entry<String, String[]> e : lineServiceJourneys.entrySet()) {
             String lineId = e.getKey();
@@ -276,12 +275,12 @@ public final class PlannedDataset {
     /**
      * The light ServiceJourneys for the given service journey ids or dated service journey ids
      * (see {@link #serviceJourney(String)}), in request order, duplicates collapsed and unknown
-     * ids skipped. A non-null {@code lineRef} / {@code codespaceId} (regex) keeps only journeys on
+     * ids skipped. A non-null {@code lineRef} / {@code codespaceId} (see ValueFilter) keeps only journeys on
      * a matching line - a journey without a known line matches neither.
      */
     public List<ServiceJourney> serviceJourneys(Collection<String> ids, String lineRef, String codespaceId) {
-        ClientRegex line = ClientRegex.compile("lineRef", lineRef);
-        ClientRegex codespace = ClientRegex.compile("codespaceId", codespaceId);
+        ValueFilter line = ValueFilter.compile("lineRef", lineRef);
+        ValueFilter codespace = ValueFilter.compile("codespaceId", codespaceId);
         List<ServiceJourney> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (String id : ids) {
