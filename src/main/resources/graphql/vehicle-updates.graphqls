@@ -24,9 +24,9 @@ type Query {
         mode: VehicleModeEnumeration
         vehicleId: String
         vehicleIds: [String]
-        # `lineRef` and `lineName` take an exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`).
-        # Case-sensitive. Regular expressions are not supported; a `?` or `+` in a name is matched with `*`.
+        "An exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`). Case-sensitive. Regular expressions are rejected."
         lineRef: String
+        "An exact name, a list separated by `|`, or `*` as a wildcard (`*sentrum*`). Case-sensitive. Regular expressions are rejected, and so are the characters `\\ ^ $ ? + { }`: use `*` in their place."
         lineName: String
         monitored: Boolean
         boundingBox: BoundingBox
@@ -44,6 +44,7 @@ type Query {
         datedServiceJourneyIds: [String]
         codespaceId: String
         mode: VehicleModeEnumeration
+        "An exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`). Case-sensitive. Regular expressions are rejected."
         lineRef: String
         monitored: Boolean
         cancellation: Boolean) : [EstimatedTimetableUpdate]
@@ -68,7 +69,9 @@ type Query {
         minAge: Duration
         includeClosed: Boolean = false) : [Situation]
 
-    lines(codespaceId: String) : [Line]
+    lines(
+        "An exact value, a list (`RUT|SKY`), or `*` as a wildcard. Case-sensitive. Regular expressions are rejected."
+        codespaceId: String) : [Line]
 
     codespaces : [Codespace]
 
@@ -77,8 +80,12 @@ type Query {
     # Looks up service journeys in the planned data. At least one of `ids`, `lineRef` or `codespaceId` is required.
     # `ids` accepts ServiceJourney ids as well as DatedServiceJourney ids (resolved to the journey and its operating date);
     # results keep the order of `ids`, unknown ids are skipped. `lineRef` and `codespaceId` further narrow the result.
-    # `lineRef` and `codespaceId` take an exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`).
-    serviceJourneys(ids: [String!], lineRef: String, codespaceId: String) : [ServiceJourney]
+    serviceJourneys(
+        ids: [String!]
+        "An exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`). Case-sensitive. Regular expressions are rejected."
+        lineRef: String
+        "An exact value, a list (`RUT|SKY`), or `*` as a wildcard. Case-sensitive. Regular expressions are rejected."
+        codespaceId: String) : [ServiceJourney]
 
     # A dated service journey from the planned data, or null if the id is unknown.
     datedServiceJourney(id: String!) : DatedServiceJourney
@@ -86,7 +93,9 @@ type Query {
     # Dated service journeys from the planned data. Results keep the order of `ids`, unknown ids are skipped.
     datedServiceJourneys(ids: [String!]!) : [DatedServiceJourney]
 
-    operators(codespaceId: String) : [Operator]
+    operators(
+        "An exact value, a list (`RUT|SKY`), or `*` as a wildcard. Case-sensitive. Regular expressions are rejected."
+        codespaceId: String) : [Operator]
 }
 
 type Subscription {
@@ -102,9 +111,9 @@ type Subscription {
                    mode: VehicleModeEnumeration
                    vehicleId: String
                    vehicleIds: [String]
-                   # `lineRef` and `lineName` take an exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`).
-                   # Case-sensitive. Regular expressions are not supported; a `?` or `+` in a name is matched with `*`.
+                   "An exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`). Case-sensitive. Regular expressions are rejected."
                    lineRef: String
+                   "An exact name, a list separated by `|`, or `*` as a wildcard (`*sentrum*`). Case-sensitive. Regular expressions are rejected, and so are the characters `\\ ^ $ ? + { }`: use `*` in their place."
                    lineName: String
                    monitored: Boolean
                    boundingBox: BoundingBox,
@@ -126,6 +135,7 @@ type Subscription {
         datedServiceJourneyIds: [String]
         codespaceId: String
         mode: VehicleModeEnumeration
+        "An exact value, a list (`RUT:Line:1|RUT:Line:2`), or `*` as a wildcard (`RUT:Line:*`). Case-sensitive. Regular expressions are rejected."
         lineRef: String
         monitored: Boolean
         cancellation: Boolean
