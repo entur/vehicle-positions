@@ -1,6 +1,5 @@
 package org.entur.vehicles.repository;
 
-import com.google.common.collect.Maps;
 import org.entur.avro.realtime.siri.model.PtSituationElementRecord;
 import org.entur.vehicles.data.SituationFilter;
 import org.entur.vehicles.data.SituationUpdate;
@@ -13,7 +12,6 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Repository
@@ -118,14 +116,15 @@ public class SituationRepository {
         if (filter != null) {
             final long filteringStart = System.currentTimeMillis();
 
-            final Map<SituationKey, SituationUpdate> situations =
-                    Maps.filterValues(situationMap, filter::isMatch);
+            // A copy, not a view: a view filters the whole map again on every size() and iteration
+            final List<SituationUpdate> situations =
+                    situationMap.values().stream().filter(filter::isMatch).toList();
 
             final long filteringDone = System.currentTimeMillis();
             if (filteringDone - filteringStart > 50) {
                 LOG.info("Filtering situations took {} ms", (filteringDone - filteringStart));
             }
-            return situations.values();
+            return situations;
         }
 
         return situationMap.values();

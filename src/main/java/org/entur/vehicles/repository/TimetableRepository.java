@@ -1,6 +1,5 @@
 package org.entur.vehicles.repository;
 
-import com.google.common.collect.Maps;
 import org.entur.avro.realtime.siri.model.EstimatedCallRecord;
 import org.entur.avro.realtime.siri.model.EstimatedVehicleJourneyRecord;
 import org.entur.avro.realtime.siri.model.RecordedCallRecord;
@@ -31,7 +30,6 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 
 import static org.entur.vehicles.repository.helpers.Util.containsValues;
 import static org.entur.vehicles.repository.helpers.Util.convert;
@@ -323,13 +321,14 @@ public class TimetableRepository {
     if (filter != null) {
       final long filteringStart = System.currentTimeMillis();
 
-      final Map<StorageKey, EstimatedTimetableUpdate> timetableUpdates = Maps.filterValues(timetableMap, filter::isMatch);
+      // A copy, not a view: a view filters the whole map again on every size() and iteration
+      final List<EstimatedTimetableUpdate> timetableUpdates = timetableMap.values().stream().filter(filter::isMatch).toList();
       final long filteringDone = System.currentTimeMillis();
 
       if (filteringDone - filteringStart > 50) {
         LOG.info("Filtering timetables took {} ms", (filteringDone - filteringStart));
       }
-      return timetableUpdates.values();
+      return timetableUpdates;
     }
 
     return timetableMap.values();
