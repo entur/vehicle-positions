@@ -24,6 +24,8 @@ import static org.entur.vehicles.data.MetricType.UNDEFINED;
 public class QueryFilter extends AbstractUpdate {
 
   private final PrometheusMetricsService metricsService;
+  /** Captured on the request's thread: updates are matched on others, where the MDC is empty */
+  private final String clientName = PrometheusMetricsService.currentClientName();
   private BoundingBox boundingBox;
 
   private int bufferSize;
@@ -178,7 +180,7 @@ public class QueryFilter extends AbstractUpdate {
     }
 
     if (metricsService != null && isCompleteMatch) {
-      metricsService.markFilterMatch(vehicleUpdate.getCodespace(), metricType);
+      metricsService.markFilterMatch(vehicleUpdate.getCodespace(), metricType, clientName);
     }
     return isCompleteMatch;
   }
@@ -231,7 +233,7 @@ public class QueryFilter extends AbstractUpdate {
     }
 
     if (metricsService != null && isCompleteMatch) {
-      metricsService.markFilterMatch(timetableUpdate.getCodespace(), metricType);
+      metricsService.markFilterMatch(timetableUpdate.getCodespace(), metricType, clientName);
     }
     return isCompleteMatch;
   }
