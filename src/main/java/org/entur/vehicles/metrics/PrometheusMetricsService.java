@@ -151,6 +151,8 @@ public class PrometheusMetricsService {
 
     private final java.util.Map<String, Timer> latencyTimers = new ConcurrentHashMap<>();
 
+    private final ClientNameLabels clientNameLabels = new ClientNameLabels();
+
     public PrometheusMetricsService(@Autowired PrometheusMeterRegistry prometheusMeterRegistry) {
         this.prometheusMeterRegistry = prometheusMeterRegistry;
         prometheusMeterRegistry.gauge(PLANNED_DATA_LOAD_DURATION_NAME, plannedDataLoadDurationMillis);
@@ -417,7 +419,7 @@ public class PrometheusMetricsService {
     public void markSubscription() {
         prometheusMeterRegistry
                 .counter(SUBSCRIPTION_COUNTER_NAME,
-                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, getClientNameIfExists()))
+                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, clientNameTag()))
                 )
                 .increment();
     }
@@ -428,7 +430,7 @@ public class PrometheusMetricsService {
         prometheusMeterRegistry
                 .counter(
                         SUBSCRIPTION_STARTED_NAME,
-                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, getClientNameIfExists()))
+                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, clientNameTag()))
                 )
                 .increment();
     }
@@ -436,7 +438,7 @@ public class PrometheusMetricsService {
         prometheusMeterRegistry
                 .counter(
                         SUBSCRIPTION_ENDED_NAME,
-                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, getClientNameIfExists()))
+                        List.of(new ImmutableTag(CLIENT_HEADER_KEY, clientNameTag()))
                 )
                 .increment();
     }
@@ -450,7 +452,7 @@ public class PrometheusMetricsService {
                 .counter(
                         RETURNED_VEHICLE_UPDATE_COUNTER_NAME,
                         List.of(
-                                new ImmutableTag(CLIENT_HEADER_KEY, clientName != null ? clientName : ""),
+                                new ImmutableTag(CLIENT_HEADER_KEY, clientNameLabels.label(clientName)),
                                 new ImmutableTag(CODESPACE_TAG_NAME, codespace.getCodespaceId()),
                                 new ImmutableTag(QUERY_TYPE, metricType.name())
                         )
@@ -461,7 +463,7 @@ public class PrometheusMetricsService {
     private void markQuery(String queryType) {
         List<Tag> counterTags = new ArrayList<>();
         counterTags.add(new ImmutableTag(QUERY_TYPE, queryType));
-        counterTags.add(new ImmutableTag(CLIENT_HEADER_KEY, getClientNameIfExists()));
+        counterTags.add(new ImmutableTag(CLIENT_HEADER_KEY, clientNameTag()));
 
         prometheusMeterRegistry
                 .counter(QUERY_COUNTER_NAME, counterTags)
@@ -471,6 +473,11 @@ public class PrometheusMetricsService {
     /** The name of the client whose request this thread is executing, or "" */
     public static String currentClientName() {
         return getClientNameIfExists();
+    }
+
+    /** The EtClientName tag for the client whose request this thread is executing */
+    private String clientNameTag() {
+        return clientNameLabels.label(getClientNameIfExists());
     }
 
     private static String getClientNameIfExists() {
