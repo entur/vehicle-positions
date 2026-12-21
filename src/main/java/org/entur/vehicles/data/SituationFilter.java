@@ -29,6 +29,8 @@ public class SituationFilter {
     private static final int DEFAULT_BUFFER_TIME_MILLIS = 250;
 
     private final PrometheusMetricsService metricsService;
+    /** Captured on the request's thread: updates are matched on others, where the MDC is empty */
+    private final String clientName = PrometheusMetricsService.currentClientName();
     private final MetricType metricType;
 
     private final Set<String> situationNumbers;
@@ -168,7 +170,7 @@ public class SituationFilter {
         }
 
         if (metricsService != null) {
-            metricsService.markFilterMatch(situation.getCodespace(), metricType);
+            metricsService.markFilterMatch(situation.getCodespace(), metricType, clientName);
         }
         return true;
     }

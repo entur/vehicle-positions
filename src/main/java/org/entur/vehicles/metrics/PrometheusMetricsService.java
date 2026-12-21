@@ -441,12 +441,16 @@ public class PrometheusMetricsService {
                 .increment();
     }
 
-    public void markFilterMatch(Codespace codespace, MetricType metricType) {
+    /**
+     * @param clientName the name of the client the filter belongs to: a subscription's updates are
+     *                   matched on threads where {@link #currentClientName()} knows nothing of it
+     */
+    public void markFilterMatch(Codespace codespace, MetricType metricType, String clientName) {
         prometheusMeterRegistry
                 .counter(
                         RETURNED_VEHICLE_UPDATE_COUNTER_NAME,
                         List.of(
-                                new ImmutableTag(CLIENT_HEADER_KEY, getClientNameIfExists()),
+                                new ImmutableTag(CLIENT_HEADER_KEY, clientName != null ? clientName : ""),
                                 new ImmutableTag(CODESPACE_TAG_NAME, codespace.getCodespaceId()),
                                 new ImmutableTag(QUERY_TYPE, metricType.name())
                         )
@@ -462,6 +466,11 @@ public class PrometheusMetricsService {
         prometheusMeterRegistry
                 .counter(QUERY_COUNTER_NAME, counterTags)
                 .increment();
+    }
+
+    /** The name of the client whose request this thread is executing, or "" */
+    public static String currentClientName() {
+        return getClientNameIfExists();
     }
 
     private static String getClientNameIfExists() {
