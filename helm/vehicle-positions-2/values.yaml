@@ -1,16 +1,13 @@
 default_replicas: 4
 
 resources:
-  # In prd, pods up for five days used up to 7.3 GiB (7.9 GB) with the 6 GiB heap, nearly all of
-  # it anonymous memory the kernel cannot reclaim: 126 MiB short of being OOM-killed at 8G.
+  # In prd, pods up for five days used up to 7.3 GiB (7.9 GB) with the 6 GiB heap (-Xmx in the
+  # Dockerfile), nearly all of it anonymous memory the kernel cannot reclaim: 126 MiB short of
+  # being OOM-killed at 8G.
   memLimit: 9G
   cpuRequest: '3'
   # What a pod that has been up for some days really uses; the heap stays fully committed
   memRequest: 8G
-  # On 2026-11-26 a pod's live heap reached 5 GB of 5 GiB at the morning peak and it spent
-  # 12 minutes in back-to-back full GCs, ten minutes behind on Pub/Sub. Most of it was a
-  # graphql-java leak per subscription event; this is headroom until that fix is deployed.
-  xmx: 6G
   # The NeTEx zip (280 MB) and the raw planned-data snapshot (about 250 MB) coexist briefly on disk.
   ephemeralRequest: 1Gi
 
