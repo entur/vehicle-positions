@@ -4,4 +4,4 @@ COPY target/vehicle-positions-*-SNAPSHOT.jar vehicle-positions.jar
 
 EXPOSE 8080 3000
 
-ENTRYPOINT [ "java", "@/etc/application-config/jvm.args", "-jar", "vehicle-positions.jar" ]
+ENTRYPOINT [ "java", "-jar", "vehicle-positions.jar" ]

@@ -8,11 +8,6 @@ metadata:
     annotations:
   {{- include "common.annotations" . | indent 4 }}
 data:
-    # Argument file for java (java @file), from jvm.args and jvm.argsExtra in values.yaml.
-    jvm.args: |
-      {{- range concat .Values.jvm.args .Values.jvm.argsExtra }}
-      {{ . }}
-      {{- end }}
     application.properties: |-
       entur.vehicle-positions.gcp.subscription.project.name={{.Values.configMap.subscriptionProjectId}}
       entur.vehicle-positions.gcp.subscription.name.vm=${HOSTNAME}-graphql-vm
@@ -65,7 +60,7 @@ data:
       # handshake; without this, browser subscriptions from GraphiQL / the API gateway
       # are rejected with 403. Public, credential-free API (auth via Et-Client-Name), so
       # all origins are allowed. Deployed pods read ONLY this ConfigMap (-Dspring.config.location in
-      # jvm.args points to it), so the property must live here, not just in
+      # jvm.options points to it), so the property must live here, not just in
       # the jar's application.properties.
       spring.graphql.cors.allowed-origins=*
       
