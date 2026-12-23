@@ -44,6 +44,8 @@ spec:
           image: {{ .Values.image.identifier }}
           imagePullPolicy: {{ .Values.image.imagePullPolicy }}
           env:
+            - name: JDK_JAVA_OPTIONS
+              value: {{ .Values.jvm.options | quote }}
             - name: TZ
               value: Europe/Oslo
           resources:
